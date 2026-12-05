@@ -15,7 +15,7 @@ Open the local address printed by Next.js. Add a Groq API key to `.env.local` to
 
 ```text
 GROQ_API_KEY=your-key
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b   # optional; this is the default
 ```
 
 Without a key, or if Groq fails or times out, the app uses the deterministic rules-only analyzer. The API key is read only by the server route.

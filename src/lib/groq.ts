@@ -3,7 +3,11 @@ import { verifyModelPoints } from "./verify";
 import { categories, labels } from "./types";
 import type { AnalysisResult, ModelPoint } from "./types";
 
-const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+// llama-3.3-70b-versatile was shut down by Groq on 16 Aug 2026; gpt-oss-120b is
+// Groq's recommended replacement. GROQ_MODEL can still override it.
+const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+// gpt-oss models reason before answering; "low" keeps replies fast enough for the 12 s timeout.
+const reasoningOptions = model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {};
 
 function parseCandidates(content: string): ModelPoint[] {
   const parsed: unknown = JSON.parse(content);
@@ -54,6 +58,7 @@ export async function analyzeRequest(source: string): Promise<AnalysisResult> {
         body: JSON.stringify({
           model,
           temperature: 0,
+          ...reasoningOptions,
           response_format: { type: "json_object" },
           messages: [
             {

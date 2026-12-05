@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import fixtures from "./research-fixtures.example.json";
+import { detectPii, rulesOnlyAnalysis } from "../src/lib/rules";
+import { mergeClientReply } from "../src/lib/reply-merge";
+
+describe("rules-only analysis", () => {
+  it("keeps vague style and timing language unresolved while citing the source", () => {
+    const result = rulesOnlyAnalysis("Build a modern website quickly for my bakery.");
+    expect(result.points.find((point) => point.category === "goal")?.label).toBe("Confirmed");
+    expect(result.points.find((point) => point.category === "style")?.label).toBe("Unclear");
+    expect(result.points.find((point) => point.category === "deadline")?.label).toBe("Unclear");
+    expect(result.points.filter((point) => point.label === "Confirmed").every((point) => point.quotedSpan && "Build a modern website quickly for my bakery.".includes(point.quotedSpan))).toBe(true);
+  });
+
+  it("flags email and phone details without returning the values", () => {
+    expect(detectPii("Contact me at sam@example.com or +1 (555) 123-4567")).toEqual(["email address", "phone number"]);
+  });
+
+  it("checks all 20 illustrative fixtures for quote integrity, not research accuracy", () => {
+    expect(fixtures.cases).toHaveLength(20);
+    for (const fixture of fixtures.cases) {
+      expect(fixture.request).toContain(fixture.expectedQuote);
+      const result = rulesOnlyAnalysis(fixture.request);
+      expect(result.points.filter((point) => point.label === "Confirmed").every((point) => fixture.request.includes(point.quotedSpan))).toBe(true);
+    }
+  });
+
+  it("never confirms a sentence that only holds a vague phrase", () => {
+    const result = rulesOnlyAnalysis("Build a website. Need it ASAP!");
+    expect(result.points.some((point) => point.quotedSpan === "Need it ASAP!")).toBe(false);
+    expect(result.points.find((point) => point.category === "deadline")?.label).toBe("Unclear");
+  });
+
+  it("recognises 'we need an app' requests and keeps a bare 'app' unclear", () => {
+    const request = "Hi, we need an app for our college fest where students can register.";
+    const result = rulesOnlyAnalysis(request);
+    expect(result.points.find((point) => point.category === "goal")?.label).toBe("Confirmed");
+    expect(result.points.find((point) => point.category === "platform")?.label).toBe("Unclear");
+    expect(result.points.some((point) => point.category === "feature" && point.label === "Confirmed" && point.quotedSpan === "register")).toBe(true);
+  });
+
+  it("puts the client's words, not the heading, into confirmed points", () => {
+    const result = rulesOnlyAnalysis("Need online ordering and a gallery.");
+    const features = result.points.filter((point) => point.category === "feature" && point.label === "Confirmed");
+    expect(features.map((point) => point.editedValue)).toEqual(["Online ordering", "Gallery"]);
+  });
+
+  it("does not let a vague word in a reply confirm anything", () => {
+    const initial = rulesOnlyAnalysis("Build a website.").points;
+    const updated = mergeClientReply(initial, "Make it modern.");
+    expect(updated.find((point) => point.category === "style")?.label).not.toBe("Confirmed");
+  });
+
+  it("merges a client's exact reply quote and leaves assumptions separate", () => {
+    const initial = rulesOnlyAnalysis("Build a website.").points;
+    const updated = mergeClientReply(initial, "The site should have 5 pages.");
+    const scope = updated.find((point) => point.category === "scope");
+    expect(scope?.label).toBe("Confirmed");
+    expect(scope?.quotedSpan).toBe("The site should have 5 pages.");
+    expect(scope?.source).toBe("client reply");
+  });
+});

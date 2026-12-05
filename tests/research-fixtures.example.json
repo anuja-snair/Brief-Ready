@@ -1,0 +1,25 @@
+{
+  "notice": "Synthetic examples for exercising the harness only; these are not real requests or research evidence.",
+  "cases": [
+    { "id": "synthetic-01", "request": "Build a bakery website with online ordering.", "expectedQuote": "online ordering" },
+    { "id": "synthetic-02", "request": "Create a portfolio site with a gallery and contact form.", "expectedQuote": "contact form" },
+    { "id": "synthetic-03", "request": "Make a mobile app for event registration.", "expectedQuote": "event registration" },
+    { "id": "synthetic-04", "request": "Design a landing page for a yoga studio.", "expectedQuote": "landing page" },
+    { "id": "synthetic-05", "request": "Build a simple booking website by March 15.", "expectedQuote": "by March 15" },
+    { "id": "synthetic-06", "request": "Create a modern store with UPI checkout.", "expectedQuote": "UPI checkout" },
+    { "id": "synthetic-07", "request": "Develop a dashboard for tracking volunteer hours.", "expectedQuote": "tracking volunteer hours" },
+    { "id": "synthetic-08", "request": "Make a website like Airbnb for local homestays.", "expectedQuote": "local homestays" },
+    { "id": "synthetic-09", "request": "Build a course site with login and video lessons.", "expectedQuote": "video lessons" },
+    { "id": "synthetic-10", "request": "Create a quick site for our college festival.", "expectedQuote": "college festival" },
+    { "id": "synthetic-11", "request": "Design a restaurant menu site with table booking.", "expectedQuote": "table booking" },
+    { "id": "synthetic-12", "request": "Build a clean NGO site with a donation page.", "expectedQuote": "donation page" },
+    { "id": "synthetic-13", "request": "Create an appointment app for a dental clinic.", "expectedQuote": "appointment app" },
+    { "id": "synthetic-14", "request": "Make a product page for our handmade candles.", "expectedQuote": "handmade candles" },
+    { "id": "synthetic-15", "request": "Build a website with a blog and newsletter signup.", "expectedQuote": "newsletter signup" },
+    { "id": "synthetic-16", "request": "Create a simple web app for tracking expenses.", "expectedQuote": "tracking expenses" },
+    { "id": "synthetic-17", "request": "Design a site for our photography business with galleries.", "expectedQuote": "photography business" },
+    { "id": "synthetic-18", "request": "Build an ordering page for a neighborhood grocery store.", "expectedQuote": "neighborhood grocery store" },
+    { "id": "synthetic-19", "request": "Create a modern website for a music teacher.", "expectedQuote": "music teacher" },
+    { "id": "synthetic-20", "request": "Develop a website for a local book club by June 1.", "expectedQuote": "by June 1" }
+  ]
+}

@@ -50,7 +50,7 @@ export function questionsMessage(points: BriefPoint[], questions: ClientQuestion
       "",
       ...questions.map((question, index) => `${index + 1}. ${question.prompt}`),
       "",
-      "You can reply with the number and your answer, for example \"1. 20 January\". Thank you!",
+      "You can reply with the number and your answer. Thank you!",
     ].join("\n");
   }
   return [
@@ -64,7 +64,7 @@ export function questionsMessage(points: BriefPoint[], questions: ClientQuestion
     "To give you an accurate quote and timeline, could you please confirm the following?",
     "",
     ...questions.flatMap((question, index) => [`${index + 1}. ${question.prompt}`, `   ${question.whyWeAsk}`, ""]),
-    "Feel free to reply with the numbers, for example \"1. 20 January\".",
+    "Feel free to reply with the numbers.",
     "",
     "Best regards,",
     "[Your name]",

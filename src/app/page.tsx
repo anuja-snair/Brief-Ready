@@ -99,11 +99,11 @@ export default function Home() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<"steps" | "history">("steps");
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const historyLoaded = useRef(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
 
   useEffect(() => {
     setHistory(readHistory(window.localStorage));
-    historyLoaded.current = true;
+    setHistoryLoaded(true);
   }, []);
 
   // Keep the open brief up to date in the list as it changes.
@@ -126,9 +126,9 @@ export default function Home() {
   }, [result, replyHistory, currentId]);
 
   useEffect(() => {
-    if (!historyLoaded.current) return;
+    if (!historyLoaded) return;
     try { window.localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* storage full or blocked: keep working */ }
-  }, [history]);
+  }, [history, historyLoaded]);
 
   function openBrief(brief: SavedBrief) {
     setRequestText(brief.requestText);
@@ -176,6 +176,14 @@ export default function Home() {
     setLoading(true);
     setError("");
     setNotice("");
+    // A changed request is a new brief: never overwrite the one that was open.
+    const openSaved = history.find((item) => item.id === currentId);
+    const sameBrief = Boolean(currentId) && (!openSaved || openSaved.requestText === requestText);
+    const briefId = sameBrief && currentId ? currentId : newBriefId();
+    if (!sameBrief) {
+      setReplyHistory([]);
+      setReplyText("");
+    }
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
@@ -185,13 +193,13 @@ export default function Home() {
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const next = await response.json() as AnalysisResult;
       setResult(next);
-      setCurrentId((id) => id ?? newBriefId());
+      setCurrentId(briefId);
       setStep(2);
       setNotice(next.usedFallback ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.` : "Every stated point passed the quote check.");
     } catch (reason) {
       const fallback = rulesOnlyAnalysis(requestText);
       setResult(fallback);
-      setCurrentId((id) => id ?? newBriefId());
+      setCurrentId(briefId);
       setStep(2);
       setNotice("Reviewed with the built-in rules only, because the review service could not be reached.");
       setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");

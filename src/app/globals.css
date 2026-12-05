@@ -137,6 +137,8 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 var(--s2); border: 1px solid var(--line-strong); border-radius: 999px; background: var(--sheet); font-size: 15px; font-weight: 700; }
 .chip:hover { background: var(--assumed); border-color: var(--assumed-ink); color: var(--assumed-ink); }
+.chip-accept { border-color: var(--stated-ink); color: var(--stated-ink); }
+.chip-accept:hover { background: var(--stated); border-color: var(--stated-ink); color: var(--stated-ink); }
 .chip-quiet { border-color: transparent; background: transparent; color: var(--action); }
 .chip-quiet:hover { background: var(--paper); border-color: transparent; color: var(--action-hover); }
 .inline-form { display: flex; gap: var(--s1); flex-wrap: wrap; }

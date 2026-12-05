@@ -41,16 +41,19 @@ const defaultSuggestions: Record<string, { options: string[]; followup: string; 
   deliverable: { options: ["Website plus handover", "Website plus training"], followup: "What should be handed over when the work is done?", reason: "Handover expectations belong in the agreed scope." },
 };
 
-function safeDraft(raw: string | null): { requestText: string; result: AnalysisResult | null } {
-  if (!raw) return { requestText: "", result: null };
+type Draft = { requestText: string; result: AnalysisResult | null; replyHistory: string[] };
+
+function safeDraft(raw: string | null): Draft {
+  if (!raw) return { requestText: "", result: null, replyHistory: [] };
   try {
     const parsed = JSON.parse(raw);
     return {
       requestText: typeof parsed.requestText === "string" ? parsed.requestText : "",
       result: parsed.result && Array.isArray(parsed.result.points) ? parsed.result : null,
+      replyHistory: Array.isArray(parsed.replyHistory) ? parsed.replyHistory.filter((item: unknown) => typeof item === "string") : [],
     };
   } catch {
-    return { requestText: "", result: null };
+    return { requestText: "", result: null, replyHistory: [] };
   }
 }
 
@@ -76,11 +79,14 @@ export default function Home() {
   const [selectedQuote, setSelectedQuote] = useState("");
   const [selectedSource, setSelectedSource] = useState<BriefPoint["source"]>("request");
   const [replyText, setReplyText] = useState("");
+  // Every reply merged so far, so quotes from earlier replies can still be checked after the box is cleared.
+  const [replyHistory, setReplyHistory] = useState<string[]>([]);
+  const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
   const [helperAnswer, setHelperAnswer] = useState("");
   const [copied, setCopied] = useState("");
 
-  const [savedDraft, setSavedDraft] = useState<{ requestText: string; result: AnalysisResult | null } | null>(null);
+  const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typingPointId, setTypingPointId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -115,14 +121,15 @@ export default function Home() {
     if (!savedDraft) return;
     setRequestText(savedDraft.requestText);
     setResult(savedDraft.result);
+    setReplyHistory(savedDraft.replyHistory);
     setStep(savedDraft.result ? 2 : 1);
     setSavedDraft(null);
   }
 
   useEffect(() => {
     if (!requestText && !result) return;
-    window.localStorage.setItem(storageKey, JSON.stringify({ requestText, result }));
-  }, [requestText, result]);
+    window.localStorage.setItem(storageKey, JSON.stringify({ requestText, result, replyHistory }));
+  }, [requestText, result, replyHistory]);
 
   const points = result?.points ?? [];
   const questions = useMemo(() => buildQuestions(points), [points]);
@@ -133,7 +140,7 @@ export default function Home() {
   const pii = detectPii(requestText);
   const resolvedFor = (category: string) => points.filter((point) => point.category === category && (point.label === "Confirmed" || point.label === "Assumed"));
   const valueFor = (category: string) => resolvedFor(category).map((point) => point.editedValue || point.point).join("; ") || "To be confirmed";
-  const sourceText = selectedSource === "client reply" ? replyText : requestText;
+  const sourceText = selectedSource === "client reply" ? replySource : requestText;
   const selectedIndex = selectedQuote ? sourceText.indexOf(selectedQuote) : -1;
 
   async function analyze() {
@@ -175,7 +182,7 @@ export default function Home() {
         if (point.label === "Assumed" && update.label === "Confirmed") next.label = "Assumed";
         if (point.label === "Assumed" && update.editedValue !== undefined && update.editedValue !== point.editedValue) next.verified = false;
         if (next.label === "Confirmed") {
-          const sourceText = next.source === "client reply" ? replyText : requestText;
+          const sourceText = next.source === "client reply" ? replySource : requestText;
           if (!next.quotedSpan || !sourceText.includes(next.quotedSpan)) {
             next.label = "Unclear";
             next.rationale = "A Confirmed point needs an exact quote from its source.";
@@ -226,6 +233,7 @@ export default function Home() {
       return;
     }
     setResult({ ...result, points: updated });
+    setReplyHistory((history) => [...history, replyText]);
     setReplyText("");
     setReplyNotice("");
     const stillOpen = updated.filter((point) => point.label === "Missing" || point.label === "Unclear").length;
@@ -283,6 +291,7 @@ export default function Home() {
 
   function clearDraft() {
     window.localStorage.removeItem(storageKey);
+    setReplyHistory([]);
     setSavedDraft(null);
     setStep(1);
     setRequestText("");
@@ -374,6 +383,7 @@ export default function Home() {
       {(open || point.label === "Assumed") && <p className="item-note">{point.rationale || "Not mentioned in the request."}</p>}
       {open && <div className="item-actions">
         <div className="chips">
+          {point.label === "Unclear" && point.quotedSpan && <button className="chip chip-accept" onClick={() => updatePoint(point.id, { label: "Confirmed", editedValue: point.quotedSpan.replace(/[.!]+$/, ""), rationale: "Accepted as stated." })}><Check size={14} aria-hidden="true" /> Accept their wording</button>}
           {defaults?.options.map((option) => <button key={option} className="chip" onClick={() => acceptAssumption(point, option, defaults.reason)}>{option}</button>)}
           <button className="chip chip-quiet" onClick={() => setTypingPointId(typingPointId === point.id ? null : point.id)} aria-expanded={typingPointId === point.id}>Type my own</button>
           {defaults && <button className="chip chip-quiet" onClick={() => { setHelperPointId(helperPointId === point.id ? null : point.id); setHelperAnswer(""); }} aria-expanded={helperPointId === point.id}><HelpCircle size={14} aria-hidden="true" /> Not sure, help me</button>}

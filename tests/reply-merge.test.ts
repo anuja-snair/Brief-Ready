@@ -64,4 +64,15 @@ describe("reading a client's reply", () => {
     expect(style?.label).toBe("Confirmed");
     expect(style?.quotedSpan).toBe("The website should have a warm colour theme with cream, brown and pastel shades.");
   });
+
+  it("accepts a concrete design answer even when it also uses vague words", () => {
+    const points = rulesOnlyAnalysis("Build a website for my bakery. I like simple websites.").points;
+    const reply = "I prefer a simple, clean and modern design with warm colours like cream, light brown and pastel shades.";
+    expect(find(mergeClientReply(points, reply), "style")?.label).toBe("Confirmed");
+  });
+
+  it("still sends a purely vague answer back", () => {
+    const points = rulesOnlyAnalysis("Build a website for my bakery. I like simple websites.").points;
+    expect(find(mergeClientReply(points, "Design: just make it modern."), "style")?.label).toBe("Unclear");
+  });
 });

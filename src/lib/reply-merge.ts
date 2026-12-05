@@ -93,6 +93,22 @@ function plainMatch(category: PointCategory, text: string): boolean {
  * `questionCategories` is the order of the numbered questions that were sent,
  * so "2. Six pages" answers whatever question 2 was about.
  */
+/**
+ * Does an answer carry something concrete beyond vague words? "Simple, clean and
+ * modern with cream and pastel shades" does (the colours); "make it modern" does not.
+ * A concrete answer from the client is accepted even if it also uses vague words,
+ * so the same question is never asked again and again.
+ */
+export function hasConcreteDetail(category: PointCategory, quote: string): boolean {
+  if (category === "style") {
+    return /\b(?:cream|brown|beige|white|black|blue|navy|green|red|pink|pastel|gold|orange|purple|grey|gray|yellow|maroon|teal|colou?rs?|palette|shades?|fonts?|typeface|logo|brand|theme)\b|https?:\/\/|www\.|\b[A-Z][\w-]+\.(?:com|in|co)\b/i.test(quote);
+  }
+  if (category === "deadline") return Boolean(chrono.parseDate(quote, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(quote);
+  if (category === "budget") return /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)?\b/i.test(quote);
+  // Elsewhere, anything more than a few words is treated as a real answer.
+  return quote.split(/\s+/).filter(Boolean).length >= 4;
+}
+
 export function mergeClientReply(points: BriefPoint[], reply: string, questionCategories: PointCategory[] = []): BriefPoint[] {
   const clauses = parseReply(reply);
   const updated = points.map((point) => {
@@ -113,5 +129,9 @@ export function mergeClientReply(points: BriefPoint[], reply: string, questionCa
       editedValue: clause.quote,
     };
   });
-  return flagVagueTerms(updated);
+  // Only answers with nothing concrete in them are sent back as vague.
+  return updated.map((point, index) => {
+    const answered = point !== points[index] && point.source === "client reply" && point.label === "Confirmed";
+    return answered && hasConcreteDetail(point.category, point.quotedSpan) ? point : flagVagueTerms([point])[0];
+  });
 }

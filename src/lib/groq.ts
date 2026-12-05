@@ -1,7 +1,7 @@
-import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "./rules";
-import { verifyModelPoints } from "./verify";
+import { buildQuestions, decisionChecklist, detectPii, flagVagueTerms, rulesOnlyAnalysis } from "./rules";
+import { impactFor, verifyModelPoints } from "./verify";
 import { categories, labels } from "./types";
-import type { AnalysisResult, ModelPoint } from "./types";
+import type { AnalysisResult, BriefPoint, ModelPoint } from "./types";
 
 // llama-3.3-70b-versatile was shut down by Groq on 16 Aug 2026; gpt-oss-120b is
 // Groq's recommended replacement. GROQ_MODEL can still override it.
@@ -78,25 +78,8 @@ export async function analyzeRequest(source: string): Promise<AnalysisResult> {
       if (typeof content !== "string") throw new FallbackError("Groq returned an empty reply");
 
       const candidates = parseCandidates(content);
-      const points = verifyModelPoints(candidates, source);
-      const represented = new Set(points.map((point) => point.category));
-      for (const decision of decisionChecklist) {
-        if (!represented.has(decision.category)) {
-          points.push({
-            id: `missing-${decision.category}`,
-            point: decision.title,
-            category: decision.category,
-            label: "Missing",
-            quotedSpan: "",
-            source: "request",
-            rationale: "Not mentioned in the request.",
-            impact: decision.category === "scope" || decision.category === "budget" || decision.category === "deadline" ? "high" : "medium",
-            verified: false,
-            editedValue: decision.title,
-          });
-        }
-      }
-      return { points, questions: buildQuestions(points), usedFallback: false, piiWarnings: detectPii(source) };
+      const modelPoints = flagVagueTerms(verifyModelPoints(candidates, source));
+      return { ...combineWithRules(modelPoints, source), usedFallback: false };
     } finally {
       clearTimeout(timer);
     }
@@ -112,4 +95,39 @@ export async function analyzeRequest(source: string): Promise<AnalysisResult> {
     console.warn(`BriefReady fallback: ${reason}`);
     return withReason(source, reason);
   }
+}
+
+/**
+ * The hybrid step. For each of the 12 decisions the model left Missing, use what
+ * the rule engine found instead (for example "pay the entry fee" for payments);
+ * only if neither found anything is the decision marked Missing.
+ */
+export function combineWithRules(modelPoints: BriefPoint[], source: string): Omit<AnalysisResult, "usedFallback"> {
+  const rules = rulesOnlyAnalysis(source).points;
+  const points = [...modelPoints];
+  for (const decision of decisionChecklist) {
+    const found = points.filter((point) => point.category === decision.category && point.label !== "Missing");
+    if (found.length) continue;
+    const fromRules = rules.filter((point) => point.category === decision.category && point.label !== "Missing");
+    const withoutMissing = points.filter((point) => !(point.category === decision.category && point.label === "Missing"));
+    points.length = 0;
+    points.push(...withoutMissing);
+    if (fromRules.length) {
+      points.push(...fromRules.map((point) => ({ ...point, id: `rules-${point.id}` })));
+    } else {
+      points.push({
+        id: `missing-${decision.category}`,
+        point: decision.title,
+        category: decision.category,
+        label: "Missing",
+        quotedSpan: "",
+        source: "request",
+        rationale: "Not mentioned in the request.",
+        impact: impactFor(decision.category),
+        verified: false,
+        editedValue: decision.title,
+      });
+    }
+  }
+  return { points, questions: buildQuestions(points), piiWarnings: detectPii(source) };
 }

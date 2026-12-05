@@ -15,7 +15,27 @@ export const vagueTerms: { pattern: RegExp; question: string }[] = [
   { pattern: /\bsimple\b/i, question: "Which specific outcomes should the first version include?" },
   { pattern: /\buser[- ]friendly\b/i, question: "What should a user be able to do easily?" },
   { pattern: /\blike\s+[^,.!?]+/i, question: "Which parts of that reference should we use as inspiration?" },
+  { pattern: /\b(?:soon|urgent(?:ly)?|fast)\b/i, question: "What date do you need this delivered by?" },
+  { pattern: /\b(?:clean|sleek|nice|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
+  { pattern: /\b(?:cheap|affordable|low[- ]cost)\b/i, question: "What budget range should we plan for?" },
+  { pattern: /\b(?:easy to use|intuitive)\b/i, question: "What should a user be able to do easily?" },
 ];
+
+/**
+ * A quote can be genuine and still vague: "Need it ASAP!" is in the request but
+ * settles nothing. Any Confirmed point whose quote holds a vague term becomes
+ * Unclear, with the question that would settle it.
+ */
+export function flagVagueTerms(points: BriefPoint[]): BriefPoint[] {
+  return points.map((point) => {
+    // The goal sentence often carries vague words ("a modern website for my bakery")
+    // while still stating the goal clearly; those words get their own style or
+    // deadline points, so the goal itself stays Confirmed.
+    if (point.label !== "Confirmed" || point.category === "goal") return point;
+    const vague = vagueTerms.find(({ pattern }) => pattern.test(point.quotedSpan));
+    return vague ? { ...point, label: "Unclear", rationale: vague.question } : point;
+  });
+}
 
 export const decisionChecklist: {
   category: PointCategory;
@@ -151,7 +171,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     }
   }
 
-  const points = verifyModelPoints(modelPoints, source);
+  const points = flagVagueTerms(verifyModelPoints(modelPoints, source));
   return {
     points,
     questions: buildQuestions(points),

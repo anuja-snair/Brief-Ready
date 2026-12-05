@@ -55,4 +55,34 @@ describe("Groq analysis", () => {
     expect(result.usedFallback).toBe(true);
     expect(result.fallbackReason).toBe("Groq returned HTTP 401");
   });
+
+  it("turns a genuine but vague quote into Unclear on the Groq path", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const vagueRequest = "We need an app for our fest. Should look like the Zomato app. Need it ASAP!";
+    vi.stubGlobal("fetch", groqReply(JSON.stringify({
+      points: [
+        { point: "Look like Zomato", category: "style", label: "Confirmed", quotedSpan: "Should look like the Zomato app" },
+        { point: "ASAP", category: "deadline", label: "Confirmed", quotedSpan: "Need it ASAP!" },
+      ],
+    })));
+    const result = await analyzeRequest(vagueRequest);
+    expect(result.points.find((point) => point.category === "style")?.label).toBe("Unclear");
+    expect(result.points.find((point) => point.category === "deadline")?.label).toBe("Unclear");
+    expect(result.questions.some((question) => question.prompt === "What is the exact deadline?")).toBe(true);
+  });
+
+  it("fills decisions the model missed with what the rule engine found", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const payRequest = "Build a fest website where students pay the entry fee.";
+    vi.stubGlobal("fetch", groqReply(JSON.stringify({
+      points: [
+        { point: "Fest website", category: "goal", label: "Confirmed", quotedSpan: "Build a fest website" },
+        { point: "Payments", category: "integration", label: "Missing", quotedSpan: "" },
+      ],
+    })));
+    const result = await analyzeRequest(payRequest);
+    const payments = result.points.filter((point) => point.category === "integration");
+    expect(payments.map((point) => point.label)).toEqual(["Confirmed"]);
+    expect(payRequest).toContain(payments[0].quotedSpan);
+  });
 });

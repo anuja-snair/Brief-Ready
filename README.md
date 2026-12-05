@@ -30,7 +30,7 @@ Only the user (the freelancer or agency) works in BriefReady. Briefs are saved u
 - Client-reply merge that understands labelled lines, numbered answers and plain sentences
 - Automatic step-to-step flow
 - Agreed brief with approval lines, exportable as PDF, WhatsApp, email or Markdown
-- My briefs: saved in the browser, to reopen, edit or delete
+- My briefs: every new request saved as its own brief in the browser, to reopen, edit or delete
 - Rules-only fallback when the AI service is unavailable
 - Warnings when a request contains an email address or phone number
 
@@ -98,4 +98,4 @@ The tests cover the verifier, the rule engine, Groq handling with mocked respons
 
 ## AI assistance
 
-We used Claude (by Anthropic) to help write, test and debug the code and to draft documentation. We made the product decisions, reviewed and tested what it produced, and are responsible for the result.
+We used Claude (by Anthropic) as an assistant while building BriefReady.

@@ -79,11 +79,29 @@ export default function Home() {
   const [helperAnswer, setHelperAnswer] = useState("");
   const [copied, setCopied] = useState("");
 
+  const [savedDraft, setSavedDraft] = useState<{ requestText: string; result: AnalysisResult | null } | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [typingPointId, setTypingPointId] = useState<string | null>(null);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [replyNotice, setReplyNotice] = useState("");
+
+  // Each step is its own screen; start every screen at the top.
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
+
+  // A saved draft is offered, not loaded silently, so the page never looks
+  // "stuck" on an old request.
   useEffect(() => {
     const draft = safeDraft(window.localStorage.getItem(storageKey));
-    setRequestText(draft.requestText);
-    setResult(draft.result);
+    if (draft.requestText || draft.result) setSavedDraft(draft);
   }, []);
+
+  function restoreDraft() {
+    if (!savedDraft) return;
+    setRequestText(savedDraft.requestText);
+    setResult(savedDraft.result);
+    setStep(savedDraft.result ? 2 : 1);
+    setSavedDraft(null);
+  }
 
   useEffect(() => {
     if (!requestText && !result) return;
@@ -119,11 +137,13 @@ export default function Home() {
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const next = await response.json() as AnalysisResult;
       setResult(next);
-      setNotice(next.usedFallback ? `Rules-only review · ${next.fallbackReason ?? "Groq was unavailable"}.` : "Analysis complete · every Confirmed point passed the quote check.");
+      setStep(2);
+      setNotice(next.usedFallback ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.` : "Every stated point passed the quote check.");
     } catch (reason) {
       const fallback = rulesOnlyAnalysis(requestText);
       setResult(fallback);
-      setNotice("Rules-only review · the analysis service could not be reached.");
+      setStep(2);
+      setNotice("Reviewed with the built-in rules only, because the review service could not be reached.");
       setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");
     } finally {
       setLoading(false);
@@ -181,16 +201,17 @@ export default function Home() {
 
   function mergeReply() {
     if (!result || !replyText.trim()) return;
-    setResult((current) => current ? {
-      ...current,
-      points: mergeClientReply(current.points, replyText),
-      usedFallback: current.usedFallback,
-    } : current);
-    setNotice("Reply checked · only points with a quote from the reply were updated.");
+    const updated = mergeClientReply(result.points, replyText);
+    const changed = updated.filter((point, index) => point.label !== result.points[index]?.label).length;
+    setResult({ ...result, points: updated });
+    setReplyNotice(changed
+      ? `Updated ${changed} ${changed === 1 ? "item" : "items"} from the client's reply. Each one quotes the reply.`
+      : "Nothing in the reply answered an open item, so the brief is unchanged.");
   }
 
-  function briefText(format: "markdown" | "email" | "whatsapp") {
-    const heading = format === "markdown" ? "# Agreed project brief" : "Agreed project brief";
+  function briefText(format: "markdown" | "email" | "whatsapp", kind: "draft" | "agreed" = "agreed") {
+    const title = kind === "draft" ? "Draft project brief" : "Agreed project brief";
+    const heading = format === "markdown" ? `# ${title}` : title;
     const body = decisionChecklist.map((item) => {
       const value = valueFor(item.category);
       const prefix = format === "markdown" ? `- **${item.title}:** ` : `${item.title}: `;
@@ -199,7 +220,7 @@ export default function Home() {
       return `${prefix}${value}${citation}`;
     });
     const assumptionLines = assumptions.map((point) => `- ${point.editedValue} — Assumed, needs verification${point.verified ? " (verified by user)" : ""}`);
-    return [heading, "", ...body, "", "Assumptions", ...(assumptionLines.length ? assumptionLines : ["- None"]), "", `Version date: ${new Date().toLocaleDateString()}`, "Client approval: ____________________", "Date: ____________________"].join("\n");
+    return [heading, "", ...body, "", "Assumptions", ...(assumptionLines.length ? assumptionLines : ["- None"]), "", `Version date: ${new Date().toLocaleDateString()}`, ...(kind === "agreed" ? ["Client approval: ____________________", "Date: ____________________"] : ["Items marked To be confirmed still need the client's answer."])].join("\n");
   }
 
   async function copyQuestions(format: "email" | "whatsapp") {
@@ -229,8 +250,23 @@ export default function Home() {
     setCopied(`${format === "email" ? "Email" : "WhatsApp"} brief copied`);
   }
 
+  async function copyDraftBrief() {
+    await copyText(briefText("email", "draft"));
+    setCopied("Draft brief copied");
+  }
+
+  function answerOpenPoint(point: BriefPoint) {
+    const value = (answers[point.id] ?? "").trim();
+    if (!value) return;
+    acceptAssumption(point, value, "Entered by the user.");
+    setAnswers((current) => ({ ...current, [point.id]: "" }));
+    setTypingPointId(null);
+  }
+
   function clearDraft() {
     window.localStorage.removeItem(storageKey);
+    setSavedDraft(null);
+    setStep(1);
     setRequestText("");
     setResult(null);
     setNotice("");
@@ -240,122 +276,196 @@ export default function Home() {
     setSelectedSource("request");
   }
 
-  return (
-    <main className="app-shell">
-      <header className="topbar no-print">
-        <a className="wordmark" href="#top" aria-label="BriefReady home"><span className="mark">B</span> BriefReady</a>
-        <div className="topbar-right">
-          <span className="privacy-tag"><ShieldCheck size={15} aria-hidden="true" /> Private by design</span>
-          <button className="quiet-button" onClick={clearDraft} title="Clear this draft"><RotateCcw size={15} /> Clear</button>
+  const titleFor = (point: BriefPoint) => decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point;
+  const openPoints = points.filter((point) => point.label === "Unclear" || point.label === "Missing");
+  const confirmedPoints = points.filter((point) => point.label === "Confirmed");
+  const deliverablePoints = confirmedPoints.filter((point) => point.category === "deliverable" || point.category === "feature");
+
+  // The client's message, painted like a page marked with highlighters:
+  // stated phrases in mint, vague phrases in yellow (yellow wins where they overlap).
+  const segments = useMemo(() => {
+    const tones: string[] = new Array(requestText.length).fill("");
+    const paint = (label: PointLabel, tone: string) => {
+      for (const point of points) {
+        if (point.label !== label || point.source !== "request" || !point.quotedSpan) continue;
+        const start = requestText.indexOf(point.quotedSpan);
+        if (start < 0) continue;
+        for (let index = start; index < start + point.quotedSpan.length; index += 1) tones[index] = tone;
+      }
+    };
+    paint("Confirmed", "stated");
+    paint("Unclear", "vague");
+    const activeStart = selectedSource === "request" && selectedQuote ? requestText.indexOf(selectedQuote) : -1;
+    const runs: { text: string; tone: string; active: boolean }[] = [];
+    for (let index = 0; index < requestText.length; index += 1) {
+      const active = activeStart >= 0 && index >= activeStart && index < activeStart + selectedQuote.length;
+      const last = runs.at(-1);
+      if (last && last.tone === tones[index] && last.active === active) last.text += requestText[index];
+      else runs.push({ text: requestText[index], tone: tones[index], active });
+    }
+    return runs;
+  }, [points, requestText, selectedQuote, selectedSource]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(""), 2600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function showQuote(point: BriefPoint) {
+    setSelectedQuote(point.quotedSpan);
+    setSelectedSource(point.source);
+    if (point.source === "request") document.getElementById("message")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function renderItem(point: BriefPoint) {
+    const defaults = defaultSuggestions[point.category];
+    const open = point.label === "Unclear" || point.label === "Missing";
+    return <article className={`item item-${point.label.toLowerCase()}`} key={point.id}>
+      <div className="item-head">
+        {point.label === "Assumed" && <input type="checkbox" className="verify-box" aria-label={`I have checked: ${point.editedValue}`} checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} />}
+        <div className="item-text">
+          {open
+            ? <h3>{titleFor(point)}</h3>
+            : <>
+              <span className="item-cat">{titleFor(point)}</span>
+              <input className="item-value" aria-label={`Edit ${titleFor(point)}`} value={point.editedValue} onChange={(event) => updatePoint(point.id, { editedValue: event.target.value })} />
+            </>}
         </div>
+        <label className="sr-only" htmlFor={`label-${point.id}`}>Status of {titleFor(point)}</label>
+        <select className="item-label" id={`label-${point.id}`} value={point.label} onChange={(event) => updatePoint(point.id, { label: event.target.value as PointLabel, source: event.target.value === "Assumed" ? "assumption" : point.source })}>
+          <option>Confirmed</option><option>Unclear</option><option>Missing</option><option>Assumed</option>
+        </select>
+      </div>
+      {point.quotedSpan && <button className="quote" onClick={() => showQuote(point)}>“{point.quotedSpan}” <span>{point.source === "client reply" ? "from their reply" : "show in request"}</span></button>}
+      {(open || point.label === "Assumed") && <p className="item-note">{point.rationale || "Not mentioned in the request."}</p>}
+      {open && <div className="item-actions">
+        <div className="chips">
+          {defaults?.options.map((option) => <button key={option} className="chip" onClick={() => acceptAssumption(point, option, defaults.reason)}>{option}</button>)}
+          <button className="chip chip-quiet" onClick={() => setTypingPointId(typingPointId === point.id ? null : point.id)} aria-expanded={typingPointId === point.id}>Type my own</button>
+          {defaults && <button className="chip chip-quiet" onClick={() => { setHelperPointId(helperPointId === point.id ? null : point.id); setHelperAnswer(""); }} aria-expanded={helperPointId === point.id}><HelpCircle size={14} aria-hidden="true" /> Not sure, help me</button>}
+        </div>
+        {typingPointId === point.id && <div className="inline-form">
+          <input autoFocus aria-label={`Your answer for ${titleFor(point)}`} placeholder="Type the answer" value={answers[point.id] ?? ""} onChange={(event) => setAnswers((current) => ({ ...current, [point.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") answerOpenPoint(point); }} />
+          <button className="button button-small" onClick={() => answerOpenPoint(point)} disabled={!(answers[point.id] ?? "").trim()}>Add</button>
+        </div>}
+        {defaults && helperPointId === point.id && <div className="inline-form helper">
+          <label htmlFor={`helper-${point.id}`}>{defaults.followup}</label>
+          <div className="inline-form-row">
+            <input id={`helper-${point.id}`} value={helperAnswer} onChange={(event) => setHelperAnswer(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyGuidedAnswer(point, defaults); }} placeholder="A short answer is enough" />
+            <button className="button button-small" onClick={() => applyGuidedAnswer(point, defaults)} disabled={!helperAnswer.trim()}>Suggest an option</button>
+          </div>
+        </div>}
+      </div>}
+    </article>;
+  }
+
+  const steps: [1 | 2 | 3, string][] = [[1, "Paste"], [2, "Review"], [3, "Share"]];
+
+  return (
+    <main className="shell">
+      <header className="bar no-print">
+        <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
+        <ol className="progress" aria-label="Steps">
+          {steps.map(([number, name]) => <li key={number} className={step === number ? "current" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
+            <button onClick={() => setStep(number)} disabled={number > 1 && !result}><span className="dot">{step > number ? <Check size={12} aria-hidden="true" /> : number}</span>{name}</button>
+          </li>)}
+        </ol>
+        <div className="bar-end">{(requestText || result) && <button className="button button-ghost button-small" onClick={clearDraft}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}</div>
       </header>
 
-      <section className="intro" id="top">
-        <div className="eyebrow"><span className="eyebrow-dot" /> PROJECT INTAKE / REVIEW</div>
-        <h1>Make the brief<br /><em>clear before</em> the work begins.</h1>
-        <p>Separate what the client said from what still needs an answer. Every confirmed point keeps its source.</p>
-      </section>
-
-      <div className="privacy-banner no-print" role="note">
-        <div className="privacy-icon"><ShieldCheck size={18} /></div>
-        <div><strong>Keep private details out.</strong> Remove names, emails, phone numbers and confidential information before pasting. Your draft stays in this browser.</div>
-        <span className="privacy-lock">NO ACCOUNT · NO DATABASE</span>
-      </div>
-
-      <div className="workspace no-print">
-        <section className="request-panel panel">
-          <div className="panel-heading">
-            <div><span className="step-label">01 / INTAKE</span><h2>The original request</h2></div>
-            <button className="text-button" onClick={() => setRequestText(sampleRequest)}>Use example <ArrowRight size={14} /></button>
+      {step === 1 && <section className="screen no-print">
+        {savedDraft && !result && <div className="banner" role="status">
+          <span>You have a saved draft from earlier.</span>
+          <button className="button button-small" onClick={restoreDraft}>Continue it</button>
+          <button className="button button-ghost button-small" onClick={clearDraft}>Start new</button>
+        </div>}
+        <h1>What did the client ask for?</h1>
+        <p className="lede">Paste their message as it is. BriefReady separates what they actually said from what still needs an answer.</p>
+        <div className="paper">
+          <label className="sr-only" htmlFor="request">The client&apos;s message</label>
+          <textarea id="request" maxLength={12000} value={requestText} onChange={(event) => setRequestText(event.target.value)} placeholder="e.g. Hi! Can you build a modern website for my bakery? We need online ordering…" />
+          <div className="paper-foot">
+            <button className="link" onClick={() => setRequestText(sampleRequest)}>Try an example</button>
+            <span>{requestText.length.toLocaleString()} / 12,000</span>
           </div>
-          <label className="sr-only" htmlFor="request">Paste the client project request</label>
-          <textarea
-            id="request"
-            maxLength={12000}
-            value={requestText}
-            onChange={(event) => setRequestText(event.target.value)}
-            placeholder="Paste the client's message here..."
-          />
-          <div className="field-meta"><span>{requestText.length.toLocaleString()} / 12,000</span><span>Nothing is sent until you analyze</span></div>
-          {pii.length > 0 && <div className="pii-warning" role="alert"><AlertTriangle size={16} /> This request may contain a {pii.join(" and ")}. Remove it before continuing.</div>}
-          {error && <p className="error-message" role="alert">{error}</p>}
-          <button className="primary-button analyze-button" onClick={analyze} disabled={loading || !requestText.trim()}>
-            {loading ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={17} />}
-            {loading ? "Reviewing request" : "Review request"}
-            {!loading && <ArrowRight size={16} />}
+        </div>
+        {pii.length > 0 && <p className="warning" role="alert"><AlertTriangle size={16} aria-hidden="true" /> This message may contain a {pii.join(" and ")}. Remove it before reviewing.</p>}
+        {error && <p className="warning" role="alert">{error}</p>}
+        <div className="step-nav">
+          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> Leave out names, phone numbers and emails. Your draft is kept only in this browser.</p>
+          <button className="button button-primary" onClick={analyze} disabled={loading || !requestText.trim()}>
+            {loading ? <><LoaderCircle className="spin" size={17} aria-hidden="true" /> Reviewing</> : "Review request"}
           </button>
-          <div className="privacy-foot"><span className="tiny-dot" /> Draft for review. Check before sending.</div>
-        </section>
+        </div>
+      </section>}
 
-        <section className="review-panel panel" aria-live="polite">
-          <div className="panel-heading">
-            <div><span className="step-label">02 / REVIEW</span><h2>What we know so far</h2></div>
-            {result && <span className="count-badge">{points.filter((point) => point.label === "Confirmed").length} confirmed</span>}
+      {step === 2 && result && <section className="screen no-print">
+        <h1>Here&apos;s what the request says</h1>
+        <p className="lede">Mint is stated clearly. Yellow is too vague to build from. Anything not mentioned is listed as missing.</p>
+        <div className="paper message" id="message" aria-label="The client's message with highlights">
+          {segments.map((segment, index) => segment.tone
+            ? <mark key={index} className={`hl hl-${segment.tone}${segment.active ? " hl-active" : ""}`}>{segment.text}</mark>
+            : <span key={index} className={segment.active ? "hl-active" : undefined}>{segment.text}</span>)}
+        </div>
+        <ul className="tally" aria-label="Summary">
+          <li><span className="swatch swatch-stated" />{confirmedPoints.length} stated</li>
+          <li><span className="swatch swatch-vague" />{points.filter((point) => point.label === "Unclear").length} vague</li>
+          <li><span className="swatch swatch-missing" />{points.filter((point) => point.label === "Missing").length} missing</li>
+          {assumptions.length > 0 && <li><span className="swatch swatch-assumed" />{assumptions.length} suggested</li>}
+        </ul>
+        {notice && <p className="notice">{notice}</p>}
+
+        {openPoints.length > 0 && <section className="block">
+          <h2>Needs an answer <span className="count">{openPoints.length}</span></h2>
+          <p className="block-lede">Pick a suggestion, type the answer, or leave it for the client.</p>
+          {openPoints.map(renderItem)}
+        </section>}
+        {assumptions.length > 0 && <section className="block">
+          <h2>Your suggestions <span className="count">{assumptions.length}</span></h2>
+          <p className="block-lede">Tick each one once you have checked it. They stay marked as assumed, never as stated.</p>
+          {assumptions.map(renderItem)}
+        </section>}
+        {confirmedPoints.length > 0 && <section className="block">
+          <h2>Stated in the request <span className="count">{confirmedPoints.length}</span></h2>
+          <p className="block-lede">Edit the wording if you need to. The quote stays as proof.</p>
+          {confirmedPoints.map(renderItem)}
+        </section>}
+
+        <div className="step-nav">
+          <button className="button button-ghost" onClick={() => setStep(1)}>Edit request</button>
+          <p className="fine">{unresolvedCount ? `${unresolvedCount} still open. You can ask the client about them next.` : "Everything has an answer."}</p>
+          <button className="button button-primary" onClick={() => setStep(3)}>Continue to share</button>
+        </div>
+      </section>}
+
+      {step === 3 && result && <section className="screen">
+        <div className="no-print">
+          <h1>Send this to the client</h1>
+          <p className="lede">Ask the open questions, share the draft brief, then paste their reply to update it.</p>
+        </div>
+
+        <section className="card no-print">
+          <div className="card-head"><h2>Questions to send</h2><span className="count">{questions.length}</span></div>
+          {questions.length ? <ol className="questions">
+            {questions.map((question) => <li key={question.id}><strong>{question.prompt}</strong><span>{question.whyWeAsk}</span></li>)}
+          </ol> : <p className="all-clear"><CheckCircle2 size={17} aria-hidden="true" /> No open questions. Everything has an answer.</p>}
+          <div className="card-actions">
+            <button className="button button-primary" onClick={() => copyQuestions("whatsapp")} disabled={!questions.length}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>
+            <button className="button button-ghost" onClick={() => copyQuestions("email")} disabled={!questions.length}><Copy size={16} aria-hidden="true" /> Copy for email</button>
           </div>
-          {!result ? (
-            <div className="empty-review"><div className="empty-symbol"><FileText size={22} /></div><strong>Your review will appear here</strong><span>Confirmed items include an exact quote. Unknowns stay open.</span></div>
-          ) : (
-            <>
-              {notice && <div className="notice-line"><span className="notice-dot" />{notice}</div>}
-              <div className="legend" aria-label="Point status legend">
-                <span><i className="legend-mark confirmed-mark"><Check size={10} /></i>Confirmed</span>
-                <span><i className="legend-mark unclear-mark"><HelpCircle size={10} /></i>Unclear</span>
-                <span><i className="legend-mark missing-mark">?</i>Missing</span>
-                <span><i className="legend-mark assumed-mark">A</i>Assumed</span>
-              </div>
-              <div className="point-list">
-                {points.map((point) => (
-                  <article className={`point-row ${point.label.toLowerCase()}`} key={point.id}>
-                    <div className="point-main">
-                      <span className={`status-pill ${point.label.toLowerCase()}`}>{point.label}</span>
-                      <input aria-label={`Edit ${point.point}`} value={point.editedValue} onChange={(event) => updatePoint(point.id, { editedValue: event.target.value })} />
-                    </div>
-                    <div className="point-controls">
-                      <label className="sr-only" htmlFor={`label-${point.id}`}>Change label for {point.point}</label>
-                      <select id={`label-${point.id}`} value={point.label} onChange={(event) => updatePoint(point.id, { label: event.target.value as PointLabel, source: event.target.value === "Assumed" ? "assumption" : point.source })}>
-                        <option>Confirmed</option><option>Unclear</option><option>Missing</option><option>Assumed</option>
-                      </select>
-                      <span className={`impact ${point.impact}`}>{point.impact} impact</span>
-                    </div>
-                    {point.quotedSpan && <button className="quote-link" onClick={() => { setSelectedQuote(point.quotedSpan); setSelectedSource(point.source); }}><span className="quote-mark">“</span>{point.quotedSpan}<span className="source-note">{point.source === "client reply" ? "reply" : "source"}</span></button>}
-                    {(point.rationale || point.label === "Unclear" || point.label === "Missing") && <p className="point-note">{point.rationale || (point.label === "Missing" ? "Not mentioned in the request." : "Needs clarification before sign-off.")}</p>}
-                  </article>
-                ))}
-              </div>
-              {selectedQuote && <div className="source-preview"><div className="source-preview-heading"><span>{selectedSource.toUpperCase()} SOURCE</span><button aria-label="Close source preview" onClick={() => setSelectedQuote("")}><X size={14} /></button></div><p>{selectedIndex >= 0 ? <>{sourceText.slice(Math.max(0, selectedIndex - 48), selectedIndex)}<mark>{selectedQuote}</mark>{sourceText.slice(selectedIndex + selectedQuote.length, selectedIndex + selectedQuote.length + 48)}</> : <mark>{selectedQuote}</mark>}</p></div>}
-            </>
-          )}
         </section>
-      </div>
 
-      {result && <>
-        <div className="lower-grid no-print">
-          <section className="tool-panel questions-panel">
-            <div className="section-head"><div><span className="step-label">03 / CLARIFY</span><h2>Questions worth asking</h2></div><span className="subtle-count">{questions.length} / 7</span></div>
-            <p className="section-intro">The first three protect the biggest cost and timeline decisions.</p>
-            <ol className="question-list">
-              {questions.map((question, index) => <li key={question.id} className={index < 3 && question.impact === "high" ? "priority-question" : ""}>
-                <span className="question-number">{String(index + 1).padStart(2, "0")}</span>
-                <div><strong>{question.prompt}</strong><small>{question.whyWeAsk}</small></div>
-                <span className={`impact ${question.impact}`}>{question.impact}</span>
-              </li>)}
-              {!questions.length && <li className="all-clear"><CheckCircle2 size={17} /> No open questions remain.</li>}
-            </ol>
-            <div className="button-row">
-              <button className="outline-button" onClick={() => copyQuestions("whatsapp")}><MessageCircle size={15} /> WhatsApp</button>
-              <button className="outline-button" onClick={() => copyQuestions("email")}><Copy size={15} /> Email</button>
-            </div>
-          </section>
-
-          <section className="tool-panel brief-panel">
-            <div className="section-head"><div><span className="step-label">04 / SHAPE</span><h2>Working brief</h2></div><span className="draft-stamp">DRAFT</span></div>
-            <p className="section-intro">Confirmed facts only. Edit any field; unresolved items remain visible.</p>
-            <div className="brief-fields">
-              {decisionChecklist.map((item) => {
-                const resolved = resolvedFor(item.category);
-                const open = points.find((candidate) => candidate.category === item.category && (candidate.label === "Missing" || candidate.label === "Unclear"));
-                // One input per resolved point; the first input keeps the same key in both branches so typing an answer keeps focus.
-                return <div className="brief-field" key={item.category}><label htmlFor={`brief-${item.category}`}>{item.title}</label>
+        <section className="card no-print">
+          <div className="card-head"><h2>Draft brief</h2><span className="tag">Draft</span></div>
+          <div className="brief">
+            {decisionChecklist.map((item) => {
+              const resolved = resolvedFor(item.category);
+              const open = points.find((candidate) => candidate.category === item.category && (candidate.label === "Missing" || candidate.label === "Unclear"));
+              // One input per resolved point; the first keeps the same key in both cases so typing keeps focus.
+              return <div className="brief-row" key={item.category}>
+                <label htmlFor={`brief-${item.category}`}>{item.title}</label>
+                <div className="brief-values">
                   {(resolved.length ? resolved : [null]).map((point, index) => <input
                     key={`field-${item.category}-${index}`}
                     id={index === 0 ? `brief-${item.category}` : undefined}
@@ -366,65 +476,55 @@ export default function Home() {
                       ? updatePoint(point.id, { editedValue: event.target.value })
                       : open && event.target.value && acceptAssumption(open, event.target.value, "Entered by the user.")}
                   />)}
-                </div>;
-              })}
-            </div>
-            <div className="deliverables">
-              <h3>Deliverables checklist</h3>
-              {points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").slice(0, 6).map((point) => <label key={`check-${point.id}`}><input type="checkbox" checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} /><span>{capitalise(pointValue(point))}</span><small>Confirmed</small></label>)}
-              {!points.some((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed") && <p className="muted-copy">No deliverables confirmed yet.</p>}
-            </div>
-          </section>
-        </div>
-
-        <section className="guided-panel no-print">
-          <div className="section-head"><div><span className="step-label">05 / UNBLOCK</span><h2>Guided Defaults</h2></div><div className="assumption-counter"><span>{assumptions.filter((point) => !point.verified).length}</span> to verify</div></div>
-          <p className="section-intro">Suggestions help move the brief forward; they stay Assumed until you verify them.</p>
-          <div className="defaults-grid">
-            {points.filter((point) => point.label === "Missing" || point.label === "Unclear").map((point) => {
-              const defaults = defaultSuggestions[point.category];
-              if (!defaults) return null;
-              return <div className="default-card" key={`default-${point.id}`}>
-                <div className="default-title"><span>{decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point}</span><span className="status-pill missing">{point.label}</span></div>
-                <div className="suggestion-row">{defaults.options.map((option) => <button key={option} className="suggestion-chip" onClick={() => acceptAssumption(point, option, defaults.reason)}>{option}</button>)}</div>
-                <button className="help-link" onClick={() => { setHelperPointId(helperPointId === point.id ? null : point.id); setHelperAnswer(""); }} aria-expanded={helperPointId === point.id}><HelpCircle size={14} /> Not sure, help me <ChevronDown size={13} /></button>
-                {helperPointId === point.id && <div className="guided-helper"><label htmlFor={`helper-${point.id}`}>{defaults.followup}</label><input id={`helper-${point.id}`} value={helperAnswer} onChange={(event) => setHelperAnswer(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyGuidedAnswer(point, defaults); }} placeholder="Type a short answer"/><button className="text-button" onClick={() => applyGuidedAnswer(point, defaults)} disabled={!helperAnswer.trim()}>Suggest default <ArrowRight size={13} /></button></div>}
+                </div>
               </div>;
             })}
           </div>
-          {assumptions.length > 0 && <div className="assumptions-list"><h3><Sparkles size={15} /> Assumed, needs verification</h3>{assumptions.map((point) => <label className="assumption-row" key={`assumption-${point.id}`}><input type="checkbox" checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} /><span><strong>{point.editedValue}</strong><small>{point.rationale}</small></span><span className="status-pill assumed">Assumed</span></label>)}</div>}
+          <h3 className="subhead">Deliverables checklist</h3>
+          {deliverablePoints.length ? <ul className="checklist">
+            {deliverablePoints.map((point) => <li key={`check-${point.id}`}><label><input type="checkbox" checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} /> {capitalise(pointValue(point))}</label></li>)}
+          </ul> : <p className="muted">No deliverables are stated yet.</p>}
+          <div className="card-actions"><button className="button button-ghost" onClick={copyDraftBrief}><Copy size={16} aria-hidden="true" /> Copy draft brief</button></div>
         </section>
 
-        <section className="reply-panel no-print">
-          <div className="section-head"><div><span className="step-label">06 / UPDATE</span><h2>Paste the client's reply</h2></div><span className="reply-kicker">New quote required</span></div>
-          <div className="reply-action"><label className="sr-only" htmlFor="client-reply">Paste the client's reply</label><textarea id="client-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} placeholder="Paste their answer here. Matching phrases will be cited as client-reply sources."/><button className="primary-button" onClick={mergeReply} disabled={!replyText.trim()}><ArrowRight size={16} /> Merge reply</button></div>
+        <section className="card no-print">
+          <div className="card-head"><h2>Paste their reply</h2></div>
+          <p className="card-lede">Only sentences that answer an open item are used, and each one is quoted.</p>
+          <label className="sr-only" htmlFor="client-reply">The client&apos;s reply</label>
+          <textarea className="reply" id="client-reply" value={replyText} onChange={(event) => setReplyText(event.target.value)} placeholder="e.g. Six pages is fine. We'll send the photos. We need it by 20 January." />
+          {replyNotice && <p className="notice">{replyNotice} {replyNotice.startsWith("Updated") && <button className="link" onClick={() => setStep(2)}>See the changes</button>}</p>}
+          <div className="card-actions"><button className="button button-primary" onClick={mergeReply} disabled={!replyText.trim()}>Update brief</button></div>
         </section>
 
-        <section className={`signoff-panel ${signoffReady ? "ready" : "locked"}`}>
-          <div className="signoff-top"><div><span className="step-label">07 / CLIENT SIGN-OFF</span><h2>Agreed brief</h2></div><span className="gate-status">{signoffReady ? <><CheckCircle2 size={15} /> READY TO SHARE</> : <><ShieldCheck size={15} /> {unresolvedCount} OPEN · {assumptions.filter((point) => !point.verified).length} ASSUMED</>}</span></div>
-          {!signoffReady ? <p className="gate-copy">Sign-off unlocks when every unclear or missing item is resolved and each assumption is checked.</p> : <>
-            <p className="signoff-disclaimer">Draft for review. Check before sending.</p>
+        <section className={`card signoff ${signoffReady ? "is-ready" : "is-locked"}`}>
+          <div className="card-head no-print"><h2>Agreed brief</h2><span className={`tag ${signoffReady ? "tag-ready" : ""}`}>{signoffReady ? "Ready to sign" : "Locked"}</span></div>
+          {!signoffReady ? <p className="card-lede no-print">This unlocks when nothing is vague or missing and every suggestion is ticked. Right now: {unresolvedCount} open, {assumptions.filter((point) => !point.verified).length} to tick.</p> : <>
+            <p className="card-lede no-print">A dated brief with each stated point&apos;s quote and an approval line for the client.</p>
             <div className="signoff-document print-only">
-              <div className="document-brand">BRIEFREADY <span>AGREED PROJECT BRIEF</span></div>
+              <div className="document-brand">BriefReady <span>Agreed project brief</span></div>
               <h3>Project agreement</h3>
               <p className="document-date">Version date: {new Date().toLocaleDateString()}</p>
               <dl>{decisionChecklist.map((item) => { const sources = resolvedFor(item.category).filter((point) => point.label === "Confirmed" && point.quotedSpan); return <div key={`signoff-${item.category}`}><dt>{item.title}</dt><dd>{valueFor(item.category)}{sources.map((point) => <small key={`src-${point.id}`}>Source: “{point.quotedSpan}” ({point.source})</small>)}</dd></div>; })}</dl>
-              {assumptions.length > 0 && <div className="document-assumptions"><h4>Verified assumptions</h4>{assumptions.map((point) => <p key={`sign-${point.id}`}>{point.editedValue} <small>Assumed · {point.rationale}</small></p>)}</div>}
-              <div className="document-deliverables"><h4>Deliverables checklist</h4>{points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").map((point) => <p key={`deliverable-${point.id}`}>☐ {capitalise(pointValue(point))}</p>)}{!points.some((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed") && <p>To be confirmed</p>}</div>
+              {assumptions.length > 0 && <div className="document-assumptions"><h4>Verified assumptions</h4>{assumptions.map((point) => <p key={`sign-${point.id}`}>{point.editedValue} <small>Assumed. {point.rationale}</small></p>)}</div>}
+              <div className="document-deliverables"><h4>Deliverables checklist</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`}>☐ {capitalise(pointValue(point))}</p>)}{!deliverablePoints.length && <p>To be confirmed</p>}</div>
               <div className="approval-line"><span>Client approval</span><span>Date</span></div>
             </div>
-            <div className="export-actions no-print">
-              <button className="outline-button" onClick={() => window.print()}><ArrowDownToLine size={15} /> PDF / Print</button>
-              <button className="outline-button" onClick={() => exportBrief("markdown")}><FileText size={15} /> Markdown</button>
-              <button className="outline-button" onClick={() => exportBrief("email")}><Copy size={15} /> Email</button>
-              <button className="outline-button" onClick={() => exportBrief("whatsapp")}><MessageCircle size={15} /> WhatsApp</button>
+            <div className="card-actions no-print">
+              <button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} aria-hidden="true" /> Save as PDF</button>
+              <button className="button button-ghost" onClick={() => exportBrief("whatsapp")}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>
+              <button className="button button-ghost" onClick={() => exportBrief("email")}><Copy size={16} aria-hidden="true" /> Copy for email</button>
+              <button className="button button-ghost" onClick={() => exportBrief("markdown")}><FileText size={16} aria-hidden="true" /> Download Markdown</button>
             </div>
           </>}
         </section>
-      </>}
 
-      <footer className="site-footer no-print"><span>BRIEFREADY <i>·</i> NO QUOTE, NO CLAIM</span><span>{copied || "Your draft is stored only in this browser."}</span></footer>
-      <span className="sr-only" role="status">{copied}</span>
+        <div className="step-nav no-print">
+          <button className="button button-ghost" onClick={() => setStep(2)}>Back to review</button>
+        </div>
+      </section>}
+
+      <footer className="foot no-print">No quote, no claim. Every stated point keeps the client&apos;s own words.</footer>
+      <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
     </main>
   );
 }

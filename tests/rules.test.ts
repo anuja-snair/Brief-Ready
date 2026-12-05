@@ -58,6 +58,15 @@ describe("rules-only analysis", () => {
     expect(updated.find((point) => point.category === "style")?.label).not.toBe("Confirmed");
   });
 
+  it("only takes a real date as a deadline and keeps content apart from deliverables", () => {
+    const initial = rulesOnlyAnalysis("Build a website quickly.").points;
+    const updated = mergeClientReply(initial, "Please host it on our existing domain. We will provide all the photos and text. We need it by 20 January.");
+    expect(updated.find((point) => point.category === "deadline")?.quotedSpan).toBe("We need it by 20 January.");
+    expect(updated.find((point) => point.category === "domain")?.quotedSpan).toBe("Please host it on our existing domain.");
+    expect(updated.find((point) => point.category === "content")?.quotedSpan).toBe("We will provide all the photos and text.");
+    expect(updated.find((point) => point.category === "deliverable")?.label).toBe("Missing");
+  });
+
   it("merges a client's exact reply quote and leaves assumptions separate", () => {
     const initial = rulesOnlyAnalysis("Build a website.").points;
     const updated = mergeClientReply(initial, "The site should have 5 pages.");

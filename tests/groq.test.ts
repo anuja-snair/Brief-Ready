@@ -85,4 +85,13 @@ describe("Groq analysis", () => {
     expect(payments.map((point) => point.label)).toEqual(["Confirmed"]);
     expect(payRequest).toContain(payments[0].quotedSpan);
   });
+
+  it("keeps a budget without a currency Unclear even if the model confirms it", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    vi.stubGlobal("fetch", groqReply(JSON.stringify({
+      points: [{ point: "Budget", category: "budget", label: "Confirmed", quotedSpan: "Budget 20k" }],
+    })));
+    const result = await analyzeRequest("Build a bakery website. Budget 20k.");
+    expect(result.points.find((point) => point.category === "budget")?.label).toBe("Unclear");
+  });
 });

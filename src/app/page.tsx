@@ -57,6 +57,10 @@ function copyText(text: string) {
   return navigator.clipboard.writeText(text);
 }
 
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function pointValue(point: BriefPoint): string {
   if (point.label === "Missing" || point.label === "Unclear") return "To be confirmed";
   return point.editedValue || point.point;
@@ -367,7 +371,7 @@ export default function Home() {
             </div>
             <div className="deliverables">
               <h3>Deliverables checklist</h3>
-              {points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").slice(0, 6).map((point) => <label key={`check-${point.id}`}><input type="checkbox" checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} /><span>{pointValue(point)}</span><small>Confirmed</small></label>)}
+              {points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").slice(0, 6).map((point) => <label key={`check-${point.id}`}><input type="checkbox" checked={point.verified} onChange={(event) => updatePoint(point.id, { verified: event.target.checked })} /><span>{capitalise(pointValue(point))}</span><small>Confirmed</small></label>)}
               {!points.some((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed") && <p className="muted-copy">No deliverables confirmed yet.</p>}
             </div>
           </section>
@@ -381,7 +385,7 @@ export default function Home() {
               const defaults = defaultSuggestions[point.category];
               if (!defaults) return null;
               return <div className="default-card" key={`default-${point.id}`}>
-                <div className="default-title"><span>{point.point}</span><span className="status-pill missing">{point.label}</span></div>
+                <div className="default-title"><span>{decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point}</span><span className="status-pill missing">{point.label}</span></div>
                 <div className="suggestion-row">{defaults.options.map((option) => <button key={option} className="suggestion-chip" onClick={() => acceptAssumption(point, option, defaults.reason)}>{option}</button>)}</div>
                 <button className="help-link" onClick={() => { setHelperPointId(helperPointId === point.id ? null : point.id); setHelperAnswer(""); }} aria-expanded={helperPointId === point.id}><HelpCircle size={14} /> Not sure, help me <ChevronDown size={13} /></button>
                 {helperPointId === point.id && <div className="guided-helper"><label htmlFor={`helper-${point.id}`}>{defaults.followup}</label><input id={`helper-${point.id}`} value={helperAnswer} onChange={(event) => setHelperAnswer(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyGuidedAnswer(point, defaults); }} placeholder="Type a short answer"/><button className="text-button" onClick={() => applyGuidedAnswer(point, defaults)} disabled={!helperAnswer.trim()}>Suggest default <ArrowRight size={13} /></button></div>}
@@ -406,7 +410,7 @@ export default function Home() {
               <p className="document-date">Version date: {new Date().toLocaleDateString()}</p>
               <dl>{decisionChecklist.map((item) => { const sources = resolvedFor(item.category).filter((point) => point.label === "Confirmed" && point.quotedSpan); return <div key={`signoff-${item.category}`}><dt>{item.title}</dt><dd>{valueFor(item.category)}{sources.map((point) => <small key={`src-${point.id}`}>Source: “{point.quotedSpan}” ({point.source})</small>)}</dd></div>; })}</dl>
               {assumptions.length > 0 && <div className="document-assumptions"><h4>Verified assumptions</h4>{assumptions.map((point) => <p key={`sign-${point.id}`}>{point.editedValue} <small>Assumed · {point.rationale}</small></p>)}</div>}
-              <div className="document-deliverables"><h4>Deliverables checklist</h4>{points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").map((point) => <p key={`deliverable-${point.id}`}>☐ {pointValue(point)}</p>)}{!points.some((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed") && <p>To be confirmed</p>}</div>
+              <div className="document-deliverables"><h4>Deliverables checklist</h4>{points.filter((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed").map((point) => <p key={`deliverable-${point.id}`}>☐ {capitalise(pointValue(point))}</p>)}{!points.some((point) => (point.category === "deliverable" || point.category === "feature") && point.label === "Confirmed") && <p>To be confirmed</p>}</div>
               <div className="approval-line"><span>Client approval</span><span>Date</span></div>
             </div>
             <div className="export-actions no-print">

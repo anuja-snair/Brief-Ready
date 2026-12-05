@@ -1,3 +1,4 @@
+import * as chrono from "chrono-node";
 import { decisionChecklist } from "./rules";
 import { verifyModelPoints } from "./verify";
 import type { BriefPoint } from "./types";
@@ -6,7 +7,6 @@ const replyMatchers: Record<string, RegExp> = {
   // Plurals and digits are allowed ("5 pages", "photos"). Vague words such as
   // "modern" or "simple" are deliberately absent: they never confirm anything.
   scope: /\b(\d+\s*(?:pages?|screens?|sections?)|pages?|screens?|sections?|one|two|three|four|five|six|seven|eight|nine|ten)\b/i,
-  deadline: /\b(by|before|on|date|deadline|january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}[/-]\d{1,2}|\d+\s*(?:days?|weeks?|months?))\b/i,
   budget: /(₹|\$|\b(?:budget|rs\.?|inr|usd|cost|price|\d+\s*[kK])\b)/i,
   content: /\b(content|copy|texts?|photos?|images?|we will|i will|client will)\b/i,
   platform: /\b(web|website|mobile|ios|android|apps?|browser)\b/i,
@@ -16,7 +16,7 @@ const replyMatchers: Record<string, RegExp> = {
   style: /\b(references?|colou?rs?|fonts?|brand|logo)\b/i,
   feature: /\b(login|register|registration|gallery|ordering|search|dashboard|booking|features?)\b/i,
   goal: /\b(build|create|make|develop|goal|purpose)\b/i,
-  deliverable: /\b(deliver|provide|include|website|app|design|report)\b/i,
+  deliverable: /\b(deliverables?|hand ?over|source code|design files|report|training|documentation)\b/i,
 };
 
 export function mergeClientReply(points: BriefPoint[], reply: string): BriefPoint[] {
@@ -24,8 +24,12 @@ export function mergeClientReply(points: BriefPoint[], reply: string): BriefPoin
   const changed = new Set<string>();
   const candidates = points.map((point) => {
     if (point.label !== "Missing" && point.label !== "Unclear") return point;
-    const matcher = replyMatchers[point.category];
-    const quote = sentences.find((sentence) => matcher?.test(sentence));
+    // A deadline needs a real date or duration ("by 20 January", "in 3 weeks"),
+    // found by the date parser; a word like "on" alone is not enough.
+    const matches = (sentence: string) => point.category === "deadline"
+      ? Boolean(chrono.parseDate(sentence, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(sentence)
+      : replyMatchers[point.category]?.test(sentence) ?? false;
+    const quote = sentences.find(matches);
     if (!quote) return point;
     changed.add(point.id);
     return {

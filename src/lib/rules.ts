@@ -33,7 +33,12 @@ export function flagVagueTerms(points: BriefPoint[]): BriefPoint[] {
     // deadline points, so the goal itself stays Confirmed.
     if (point.label !== "Confirmed" || point.category === "goal") return point;
     const vague = vagueTerms.find(({ pattern }) => pattern.test(point.quotedSpan));
-    return vague ? { ...point, label: "Unclear", rationale: vague.question } : point;
+    if (vague) return { ...point, label: "Unclear", rationale: vague.question };
+    // "Budget 20k" names an amount but not the currency or what it covers.
+    if (point.category === "budget" && !/₹|\$|€|£|\b(?:rs\.?|inr|usd|eur|gbp|rupees?|dollars?)\b/i.test(point.quotedSpan)) {
+      return { ...point, label: "Unclear", rationale: "Currency and inclusions are not explicit." };
+    }
+    return point;
   });
 }
 

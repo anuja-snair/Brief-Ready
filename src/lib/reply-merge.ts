@@ -1,70 +1,117 @@
 import * as chrono from "chrono-node";
-import { decisionChecklist } from "./rules";
-import { verifyModelPoints } from "./verify";
-import type { BriefPoint } from "./types";
+import { flagVagueTerms } from "./rules";
+import type { BriefPoint, PointCategory } from "./types";
 
-const replyMatchers: Record<string, RegExp> = {
-  // Plurals and digits are allowed ("5 pages", "photos"). Vague words such as
-  // "modern" or "simple" are deliberately absent: they never confirm anything.
-  scope: /\b(\d+\s*(?:pages?|screens?|sections?)|pages?|screens?|sections?|one|two|three|four|five|six|seven|eight|nine|ten)\b/i,
-  budget: /(₹|\$|\b(?:budget|rs\.?|inr|usd|cost|price|\d+\s*[kK])\b)/i,
-  content: /\b(content|copy|texts?|photos?|images?|we will|i will|client will)\b/i,
-  platform: /\b(web|website|mobile|ios|android|apps?|browser)\b/i,
-  integration: /\b(payments?|stripe|razorpay|upi|checkout|integrations?)\b/i,
-  domain: /\b(domain|hosting|host|server)\b/i,
-  acceptance: /\b(complete|done|approved|tested|working|acceptance)\b/i,
-  style: /\b(references?|colou?rs?|fonts?|brand|logo)\b/i,
-  feature: /\b(login|register|registration|gallery|ordering|search|dashboard|booking|features?)\b/i,
-  goal: /\b(build|create|make|develop|goal|purpose)\b/i,
-  deliverable: /\b(deliverables?|hand ?over|source code|design files|report|training|documentation)\b/i,
-};
+/**
+ * Reading a client's reply.
+ *
+ * A reply is split into clauses. Each clause can answer an open item in three
+ * ways, strongest first:
+ *   1. a numbered answer ("1. 20 January") answers question 1 as it was sent;
+ *   2. a labelled line ("Deadline: within 5 weeks") answers that item only;
+ *   3. a plain sentence answers any item whose pattern it clearly matches.
+ * The quote kept is always an exact substring of the reply, with list markers,
+ * numbers, labels and **bold** markup left outside it.
+ */
 
-export function mergeClientReply(points: BriefPoint[], reply: string): BriefPoint[] {
-  const sentences = reply.match(/[^.!?\n]+(?:[.!?]+|$)/g)?.map((item) => item.trim()).filter(Boolean) ?? [];
-  const changed = new Set<string>();
-  const candidates = points.map((point) => {
-    if (point.label !== "Missing" && point.label !== "Unclear") return point;
-    // A deadline needs a real date or duration ("by 20 January", "in 3 weeks"),
-    // found by the date parser; a word like "on" alone is not enough.
-    const matches = (sentence: string) => point.category === "deadline"
-      ? Boolean(chrono.parseDate(sentence, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(sentence)
-      : replyMatchers[point.category]?.test(sentence) ?? false;
-    const quote = sentences.find(matches);
-    if (!quote) return point;
-    changed.add(point.id);
-    return {
-      ...point,
-      label: "Confirmed" as const,
-      quotedSpan: quote,
-      source: "client reply" as const,
-      rationale: "Confirmed from the client's reply.",
-      verified: false,
-      editedValue: quote,
-    };
-  });
-
-  return candidates.map((point) => {
-    if (!changed.has(point.id)) return point;
-    const decision = decisionChecklist.find((item) => item.category === point.category);
-    const quoteIsVerbatim = sentences.includes(point.quotedSpan);
-    if (!quoteIsVerbatim) {
-      return { ...point, label: "Unclear", quotedSpan: "", rationale: "Reply quote could not be verified." };
-    }
-    return decision ? point : { ...point, label: "Unclear" };
-  });
+interface Clause {
+  quote: string;
+  label?: PointCategory;
+  number?: number;
 }
 
-export function verifyReplyQuote(point: BriefPoint, reply: string): BriefPoint {
-  if (point.label !== "Confirmed" || point.source !== "client reply") return point;
-  const verified = verifyModelPoints(
-    [{
-      point: point.point,
-      category: point.category,
-      label: point.label,
-      quotedSpan: point.quotedSpan,
-      rationale: point.rationale,
-    }],
-    reply,
-  )[0];
-  return { ...point, ...verified, source: "client reply" };
+const labelWords: [RegExp, PointCategory][] = [
+  [/^(deadline|timeline|time ?frame|delivery date|due date|launch( date)?|when)$/i, "deadline"],
+  [/^(budget|cost|costs|price|pricing|fee|fees)$/i, "budget"],
+  [/^(pages?|screens?|sections?|site ?map|scope)$/i, "scope"],
+  [/^(payments?|payment methods?|integrations?|checkout)$/i, "integration"],
+  [/^(deliverables?|what to deliver|handover)$/i, "deliverable"],
+  [/^(content|copy|text|photos?|images?|content owner)$/i, "content"],
+  [/^(domain|hosting|domain and hosting|domain & hosting)$/i, "domain"],
+  [/^(design|style|branding|brand|look|design references?|references?)$/i, "style"],
+  [/^(features?|functionality|core functionality)$/i, "feature"],
+  [/^(platform|devices?)$/i, "platform"],
+  [/^(goal|purpose|aim|project goal)$/i, "goal"],
+  [/^(definition of done|done|acceptance|acceptance criteria|sign[- ]?off|approval)$/i, "acceptance"],
+];
+
+// Plain sentences must be specific to count. Vague words such as "modern" never confirm anything.
+const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
+  scope: /\b\d+\s*(?:pages?|screens?|sections?)\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:pages?|screens?|sections?)\b/i,
+  budget: /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)\b|\bbudget\b/i,
+  content: /\b(?:we|i|they|client)(?:['’]ll|\s+will|\s+can)\s+(?:provide|send|supply|write|share|give)\b|\b(?:content|copy|text|photos?|images?)\s+(?:will\s+be\s+)?(?:provided|supplied|sent|written)\b/i,
+  platform: /\b(?:website|web app|mobile app|ios|android|browser|responsive)\b/i,
+  integration: /\b(?:payments?|pay|stripe|razorpay|upi|checkout|integrat\w*|cash on (?:delivery|pickup))\b/i,
+  domain: /\b(?:our|existing|own|we have|we['’]ll|we will|you can|please)\b[^.]{0,40}\b(?:domain|hosting)\b|\b(?:domain|hosting)\b[^.]{0,40}\b(?:handle|provide|set up|setup|own|existing|manage)\b/i,
+  acceptance: /\b(?:definition of done|considered (?:complete|done|finished)|sign[- ]?off|done when|complete when|finished when|acceptance)\b/i,
+  style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?r scheme|fonts?)\b/i,
+  feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b/i,
+  goal: /\b(?:goal|purpose|aim)\b/i,
+  deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b/i,
+};
+
+const undecided = /\b(?:haven['’]?t|have not|has not|hasn['’]?t|not yet)\s+(?:decided|confirmed|chosen|finalised|finalized)\b|\bundecided\b|\bnot sure\b|\bto be decided\b|\btbd\b|\bmaybe\b|\bstill deciding\b/i;
+
+function labelFor(word: string): PointCategory | undefined {
+  return labelWords.find(([pattern]) => pattern.test(word.trim()))?.[1];
+}
+
+/** Splits a reply into clauses, keeping each quote an exact substring of the reply. */
+export function parseReply(reply: string): Clause[] {
+  const clauses: Clause[] = [];
+  for (const rawLine of reply.split(/\n+/)) {
+    let line = rawLine.replace(/^\s*(?:[-*•]\s+)/, "");
+    let number: number | undefined;
+    let label: PointCategory | undefined;
+
+    const numbered = line.match(/^\s*(\d{1,2})[.)]\s+(.+)$/);
+    if (numbered) { number = Number(numbered[1]); line = numbered[2]; }
+
+    const labelled = line.match(/^\s*(?:\*\*|__)?([A-Za-z][A-Za-z /&-]{0,30}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/);
+    if (labelled && labelFor(labelled[1])) { label = labelFor(labelled[1]); line = labelled[2]; }
+
+    const sentences = line.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((item) => item.replace(/\*\*|__/g, "").trim()).filter(Boolean) ?? [];
+    for (const sentence of sentences) {
+      // Markup was removed, so fall back to the raw text if the cleaned sentence is not verbatim.
+      const quote = reply.includes(sentence) ? sentence : line.trim();
+      clauses.push({ quote, label, number });
+    }
+  }
+  return clauses;
+}
+
+function plainMatch(category: PointCategory, text: string): boolean {
+  if (category === "deadline") {
+    return Boolean(chrono.parseDate(text, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(text);
+  }
+  if (category === "domain" && /\bexclud/i.test(text)) return false;
+  return plainMatchers[category]?.test(text) ?? false;
+}
+
+/**
+ * Updates open (Unclear or Missing) points from a client's reply.
+ * `questionCategories` is the order of the numbered questions that were sent,
+ * so "2. Six pages" answers whatever question 2 was about.
+ */
+export function mergeClientReply(points: BriefPoint[], reply: string, questionCategories: PointCategory[] = []): BriefPoint[] {
+  const clauses = parseReply(reply);
+  const updated = points.map((point) => {
+    if (point.label !== "Missing" && point.label !== "Unclear") return point;
+    const clause =
+      clauses.find((item) => item.number !== undefined && questionCategories[item.number - 1] === point.category)
+      ?? clauses.find((item) => item.number === undefined && item.label === point.category)
+      ?? clauses.find((item) => item.number === undefined && item.label === undefined && plainMatch(point.category, item.quote));
+    if (!clause || !reply.includes(clause.quote)) return point;
+    const notDecided = undecided.test(clause.quote);
+    return {
+      ...point,
+      label: notDecided ? "Unclear" as const : "Confirmed" as const,
+      quotedSpan: clause.quote,
+      source: "client reply" as const,
+      rationale: notDecided ? "The client hasn't decided this yet." : "Confirmed from the client's reply.",
+      verified: false,
+      editedValue: clause.quote,
+    };
+  });
+  return flagVagueTerms(updated);
 }

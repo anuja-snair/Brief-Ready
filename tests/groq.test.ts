@@ -68,7 +68,7 @@ describe("Groq analysis", () => {
     const result = await analyzeRequest(vagueRequest);
     expect(result.points.find((point) => point.category === "style")?.label).toBe("Unclear");
     expect(result.points.find((point) => point.category === "deadline")?.label).toBe("Unclear");
-    expect(result.questions.some((question) => question.prompt === "What is the exact deadline?")).toBe(true);
+    expect(result.questions.some((question) => question.prompt.endsWith("What is the exact deadline?"))).toBe(true);
   });
 
   it("fills decisions the model missed with what the rule engine found", async () => {

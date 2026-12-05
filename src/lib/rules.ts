@@ -8,13 +8,16 @@ import type {
   PointCategory,
 } from "./types";
 
+const comparison = /\b(?:looks?|feels?|something|exactly)\s+like\s+[^,.!?]+|\bsimilar\s+to\s+[^,.!?]+|\binspired\s+by\s+[^,.!?]+|\blike\s+(?:the\s+)?[A-Z][\w.-]+(?:\s+(?:app|site|website|store))?/;
+
 export const vagueTerms: { pattern: RegExp; question: string }[] = [
   { pattern: /\bmodern\b/i, question: "Could you share 2-3 visual references for ‘modern’?" },
   { pattern: /\bquickly\b/i, question: "What date do you need this delivered by?" },
   { pattern: /\basap\b/i, question: "What is the exact deadline?" },
   { pattern: /\bsimple\b/i, question: "Which specific outcomes should the first version include?" },
   { pattern: /\buser[- ]friendly\b/i, question: "What should a user be able to do easily?" },
-  { pattern: /\blike\s+[^,.!?]+/i, question: "Which parts of that reference should we use as inspiration?" },
+  // A comparison ("looks like the Zomato app", "similar to Airbnb", "like Airbnb"), not "we would like…".
+  { pattern: comparison, question: "Which parts of that reference should we use as inspiration?" },
   { pattern: /\b(?:soon|urgent(?:ly)?|fast)\b/i, question: "What date do you need this delivered by?" },
   { pattern: /\b(?:clean|sleek|nice|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
   { pattern: /\b(?:cheap|affordable|low[- ]cost)\b/i, question: "What budget range should we plan for?" },
@@ -68,7 +71,7 @@ const categoryMatchers: [PointCategory, RegExp][] = [
   ["platform", /\b(platform|mobile|web app|website|ios|android|desktop)\b/i],
   ["integration", /\b(payment|checkout|integrat|stripe|razorpay|orders?)\b/i],
   ["domain", /\b(domain|hosting|host|server)\b/i],
-  ["style", /\b(modern|simple|style|design|reference|like\s+)\b/i],
+  ["style", /\b(modern|simple|style|design|reference|looks? like|similar to)\b/i],
   ["acceptance", /\b(done|complete|acceptance|success|approved)\b/i],
   ["scope", /\b(pages?|screens?|sections?|number of)\b/i],
   ["feature", /\b(feature|login|register|gallery|ordering|search|dashboard|booking)\b/i],
@@ -119,7 +122,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     )?.[0]?.trim();
     if (goal) add("goal", goal);
 
-    const styleTerm = sentence.match(/\b(?:modern|simple|user[- ]friendly|like\s+[^,.!?]+)\b/i)?.[0];
+    const styleTerm = sentence.match(/\b(?:modern|simple|user[- ]friendly)\b/i)?.[0] ?? sentence.match(comparison)?.[0];
     if (styleTerm) add("style", styleTerm, vagueTerms.find(({ pattern }) => pattern.test(styleTerm))?.question ?? "Please clarify the visual direction.");
     else {
       const styleFact = sentence.match(/\b(?:brand guidelines|visual references|design system)\b[^.!?]*/i)?.[0];
@@ -185,6 +188,15 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
   };
 }
 
+/** Unclear items quote the client back, so the question shows we read their message. */
+function questionFor(point: BriefPoint, question: string): string {
+  if (point.label !== "Unclear" || !point.quotedSpan) return question;
+  const asked = point.category === "budget" && !vagueTerms.some(({ pattern }) => pattern.test(point.quotedSpan))
+    ? "Which currency is that, and what should it include?"
+    : question;
+  return `You mentioned “${point.quotedSpan.replace(/[.!?]+$/, "")}”. ${asked}`;
+}
+
 export function buildQuestions(points: BriefPoint[]): ClientQuestion[] {
   return points
     .filter((point) => point.label === "Unclear" || point.label === "Missing")
@@ -194,7 +206,7 @@ export function buildQuestions(points: BriefPoint[]): ClientQuestion[] {
       return {
         id: `question-${point.id}`,
         pointId: point.id,
-        prompt: vague?.question ?? decision?.question ?? `Could you clarify ${point.point.toLowerCase()}?`,
+        prompt: questionFor(point, vague?.question ?? decision?.question ?? `Could you clarify ${point.point.toLowerCase()}?`),
         whyWeAsk: whyFor(point.category),
         impact: impactFor(point.category),
       };
@@ -203,9 +215,22 @@ export function buildQuestions(points: BriefPoint[]): ClientQuestion[] {
     .slice(0, 7);
 }
 
+const reasons: Record<PointCategory, string> = {
+  goal: "So every decision supports what you want the project to achieve.",
+  deliverable: "So we agree on exactly what you will receive.",
+  scope: "The number of pages is the biggest factor in time and cost.",
+  feature: "So the first version includes what matters most to you.",
+  style: "So the design matches the look you have in mind.",
+  content: "Content is often what decides the launch date.",
+  deadline: "So I can plan the work around your launch.",
+  budget: "So the quote matches what you have in mind.",
+  platform: "This decides how the project is built.",
+  integration: "Payment setup affects both the cost and how orders work.",
+  domain: "So it is clear who owns the domain and pays for renewals.",
+  acceptance: "So we both know when the project is finished.",
+  other: "So nothing is left to guesswork.",
+};
+
 function whyFor(category: PointCategory): string {
-  if (["scope", "deliverable", "feature"].includes(category)) return "This sets the work included and helps prevent scope surprises.";
-  if (["deadline", "budget", "platform"].includes(category)) return "This can materially change cost, timing or the technical approach.";
-  if (category === "content") return "Content ownership affects both the schedule and what needs to be built.";
-  return "Agreeing this now helps make the final result measurable.";
+  return reasons[category];
 }

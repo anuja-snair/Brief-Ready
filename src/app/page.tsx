@@ -20,6 +20,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "@/lib/rules";
 import { mergeClientReply } from "@/lib/reply-merge";
+import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
 
 const sampleRequest = "Build a modern website quickly for my bakery. Need online ordering and a gallery. Budget 20k.";
@@ -201,7 +202,9 @@ export default function Home() {
 
   function mergeReply() {
     if (!result || !replyText.trim()) return;
-    const updated = mergeClientReply(result.points, replyText);
+    // Numbered answers ("2. Six pages") map to the questions in the order they were sent.
+    const order = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
+    const updated = mergeClientReply(result.points, replyText, order);
     const changed = updated.filter((point, index) => point.label !== result.points[index]?.label).length;
     setResult({ ...result, points: updated });
     setReplyNotice(changed
@@ -210,26 +213,12 @@ export default function Home() {
   }
 
   function briefText(format: "markdown" | "email" | "whatsapp", kind: "draft" | "agreed" = "agreed") {
-    const title = kind === "draft" ? "Draft project brief" : "Agreed project brief";
-    const heading = format === "markdown" ? `# ${title}` : title;
-    const body = decisionChecklist.map((item) => {
-      const value = valueFor(item.category);
-      const prefix = format === "markdown" ? `- **${item.title}:** ` : `${item.title}: `;
-      const quotes = resolvedFor(item.category).filter((point) => point.label === "Confirmed" && point.quotedSpan).map((point) => `“${point.quotedSpan}”`);
-      const citation = quotes.length ? ` (source: ${quotes.join(", ")})` : "";
-      return `${prefix}${value}${citation}`;
-    });
-    const assumptionLines = assumptions.map((point) => `- ${point.editedValue} — Assumed, needs verification${point.verified ? " (verified by user)" : ""}`);
-    return [heading, "", ...body, "", "Assumptions", ...(assumptionLines.length ? assumptionLines : ["- None"]), "", `Version date: ${new Date().toLocaleDateString()}`, ...(kind === "agreed" ? ["Client approval: ____________________", "Date: ____________________"] : ["Items marked To be confirmed still need the client's answer."])].join("\n");
+    return briefMessage(points, kind, format);
   }
 
   async function copyQuestions(format: "email" | "whatsapp") {
-    const topQuestions = questions.slice(0, 7);
-    const text = format === "email"
-      ? `Hi,\n\nTo make sure I scope this correctly, could you clarify the following?\n\n${topQuestions.map((question, index) => `${index + 1}. ${question.prompt}\n   Why it matters: ${question.whyWeAsk}`).join("\n\n")}\n\nThanks!`
-      : `Hi! A few quick questions so I can scope this accurately:\n${topQuestions.map((question, index) => `${index + 1}. ${question.prompt} (${question.whyWeAsk})`).join("\n")}`;
-    await copyText(text);
-    setCopied(format === "email" ? "Email questions copied" : "WhatsApp questions copied");
+    await copyText(questionsMessage(points, questions, format));
+    setCopied(format === "email" ? "Email copied, ready to paste" : "WhatsApp message copied, ready to paste");
   }
 
   async function exportBrief(format: "markdown" | "email" | "whatsapp") {
@@ -251,7 +240,7 @@ export default function Home() {
   }
 
   async function copyDraftBrief() {
-    await copyText(briefText("email", "draft"));
+    await copyText(briefMessage(points, "draft", "text"));
     setCopied("Draft brief copied");
   }
 
@@ -501,13 +490,21 @@ export default function Home() {
           {!signoffReady ? <p className="card-lede no-print">This unlocks when nothing is vague or missing and every suggestion is ticked. Right now: {unresolvedCount} open, {assumptions.filter((point) => !point.verified).length} to tick.</p> : <>
             <p className="card-lede no-print">A dated brief with each stated point&apos;s quote and an approval line for the client.</p>
             <div className="signoff-document print-only">
-              <div className="document-brand">BriefReady <span>Agreed project brief</span></div>
-              <h3>Project agreement</h3>
-              <p className="document-date">Version date: {new Date().toLocaleDateString()}</p>
-              <dl>{decisionChecklist.map((item) => { const sources = resolvedFor(item.category).filter((point) => point.label === "Confirmed" && point.quotedSpan); return <div key={`signoff-${item.category}`}><dt>{item.title}</dt><dd>{valueFor(item.category)}{sources.map((point) => <small key={`src-${point.id}`}>Source: “{point.quotedSpan}” ({point.source})</small>)}</dd></div>; })}</dl>
-              {assumptions.length > 0 && <div className="document-assumptions"><h4>Verified assumptions</h4>{assumptions.map((point) => <p key={`sign-${point.id}`}>{point.editedValue} <small>Assumed. {point.rationale}</small></p>)}</div>}
-              <div className="document-deliverables"><h4>Deliverables checklist</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`}>☐ {capitalise(pointValue(point))}</p>)}{!deliverablePoints.length && <p>To be confirmed</p>}</div>
-              <div className="approval-line"><span>Client approval</span><span>Date</span></div>
+              <div className="document-brand">BriefReady <span>Project brief</span></div>
+              <h3>Project brief</h3>
+              <p className="document-date">Version date: {formatDate()}</p>
+              {briefSections.map((section) => <section key={section.title} className="document-section">
+                <h4>{section.title}</h4>
+                <dl>{section.categories.map((category) => {
+                  const values = valuesFor(points, category);
+                  // Show the client's words only where they add something beyond the value itself.
+                  const quotes = points.filter((point) => point.category === category && point.label === "Confirmed" && point.quotedSpan && point.quotedSpan.toLowerCase().replace(/[.\s]+$/, "") !== (point.editedValue || "").toLowerCase().replace(/[.\s]+$/, ""));
+                  return <div key={category}><dt>{titleOf(category)}</dt><dd>{values.length ? values.join(", ") : "To be confirmed"}{quotes.map((point) => <small key={`q-${point.id}`}>From the {point.source === "client reply" ? "client's reply" : "request"}: “{point.quotedSpan}”</small>)}</dd></div>;
+                })}</dl>
+              </section>)}
+              {assumptions.length > 0 && <section className="document-section"><h4>Agreed assumptions</h4><dl>{assumptions.map((point) => <div key={`sign-${point.id}`}><dt>{titleOf(point.category)}</dt><dd>{capitalise(point.editedValue)}</dd></div>)}</dl></section>}
+              {deliverablePoints.length > 0 && <section className="document-section"><h4>Deliverables checklist</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`} className="document-check">☐ {capitalise(pointValue(point))}</p>)}</section>}
+              <div className="approval-line"><span>Client name</span><span>Signature</span><span>Date</span></div>
             </div>
             <div className="card-actions no-print">
               <button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} aria-hidden="true" /> Save as PDF</button>

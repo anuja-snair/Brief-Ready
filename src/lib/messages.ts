@@ -1,0 +1,120 @@
+import { decisionChecklist } from "./rules";
+import type { BriefPoint, ClientQuestion, PointCategory } from "./types";
+
+/** The brief is grouped the way a client reads a quote. */
+export const briefSections: { title: string; categories: PointCategory[] }[] = [
+  { title: "Scope", categories: ["goal", "deliverable", "scope", "feature", "platform"] },
+  { title: "Design and content", categories: ["style", "content"] },
+  { title: "Timeline and budget", categories: ["deadline", "budget"] },
+  { title: "Technical", categories: ["integration", "domain"] },
+  { title: "Definition of done", categories: ["acceptance"] },
+];
+
+export function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function formatDate(date = new Date()): string {
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+}
+
+export function titleOf(category: PointCategory): string {
+  return decisionChecklist.find((item) => item.category === category)?.title ?? capitalise(category);
+}
+
+const valueOf = (point: BriefPoint) => capitalise((point.editedValue || point.point).trim().replace(/[.]+$/, ""));
+
+/** Stated (and, for the agreed brief, verified-suggestion) values for one item. */
+export function valuesFor(points: BriefPoint[], category: PointCategory, includeAssumed = true): string[] {
+  return points
+    .filter((point) => point.category === category && (point.label === "Confirmed" || (includeAssumed && point.label === "Assumed")))
+    .map(valueOf);
+}
+
+/** "Website for my bakery with online ordering and a gallery" style summary lines of what is already stated. */
+function understoodSoFar(points: BriefPoint[]): string[] {
+  return decisionChecklist
+    .map((item) => ({ title: item.title, values: valuesFor(points, item.category, false) }))
+    .filter((item) => item.values.length)
+    .map((item) => `${item.title}: ${item.values.join(", ")}`);
+}
+
+export function questionsMessage(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email"): string {
+  const known = understoodSoFar(points);
+  if (format === "whatsapp") {
+    return [
+      "Hi! Thanks for sharing the details of your project.",
+      ...(known.length ? ["", "Here's what I have so far:", ...known.map((line) => `• ${line}`)] : []),
+      "",
+      "Before I send a quote and timeline, could you help me with a few quick questions?",
+      "",
+      ...questions.map((question, index) => `${index + 1}. ${question.prompt}`),
+      "",
+      "You can reply with the number and your answer, for example \"1. 20 January\". Thank you!",
+    ].join("\n");
+  }
+  return [
+    "Subject: A few questions before I quote your project",
+    "",
+    "Hi,",
+    "",
+    "Thank you for sending through the details of your project.",
+    ...(known.length ? ["", "Here is what I have understood so far:", ...known.map((line) => `- ${line}`)] : []),
+    "",
+    "To give you an accurate quote and timeline, could you please confirm the following?",
+    "",
+    ...questions.flatMap((question, index) => [`${index + 1}. ${question.prompt}`, `   ${question.whyWeAsk}`, ""]),
+    "Feel free to reply with the numbers, for example \"1. 20 January\".",
+    "",
+    "Best regards,",
+    "[Your name]",
+  ].join("\n");
+}
+
+type BriefFormat = "text" | "email" | "whatsapp" | "markdown";
+
+export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", format: BriefFormat, date = new Date()): string {
+  const bold = (text: string) => format === "markdown" ? `**${text}**` : format === "whatsapp" ? `*${text}*` : text;
+  const heading = (text: string, level: 1 | 2) => format === "markdown" ? `${"#".repeat(level)} ${text}` : bold(text);
+  const bullet = format === "whatsapp" ? "•" : "-";
+  const assumed = points.filter((point) => point.label === "Assumed");
+
+  if (kind === "draft") {
+    const agreed = decisionChecklist.filter((item) => valuesFor(points, item.category, false).length);
+    const open = decisionChecklist.filter((item) => !valuesFor(points, item.category).length);
+    const body = [
+      heading("Project brief (draft)", 1),
+      `Date: ${formatDate(date)}`,
+      "",
+      heading("Agreed so far", 2),
+      ...(agreed.length ? agreed.map((item) => `${bullet} ${bold(item.title)}: ${valuesFor(points, item.category, false).join(", ")}`) : [`${bullet} Nothing yet`]),
+      "",
+      heading("Still to confirm", 2),
+      ...(open.length ? open.map((item) => `${bullet} ${item.title}`) : [`${bullet} Nothing, every item has an answer`]),
+      ...(assumed.length ? ["", heading("Suggestions to check", 2), ...assumed.map((point) => `${bullet} ${titleOf(point.category)}: ${valueOf(point)}`)] : []),
+    ];
+    return format === "email"
+      ? ["Subject: Draft brief for your project", "", "Hi,", "", "Here is the draft brief so far. The items under \"Still to confirm\" need your answer.", "", ...body, "", "Best regards,", "[Your name]"].join("\n")
+      : body.join("\n");
+  }
+
+  const sections = briefSections.flatMap((section) => {
+    const rows = section.categories.map((category) => {
+      const values = valuesFor(points, category);
+      return `${bullet} ${bold(titleOf(category))}: ${values.length ? values.join(", ") : "To be confirmed"}`;
+    });
+    return [heading(section.title, 2), ...rows, ""];
+  });
+  const assumedNote = assumed.length
+    ? [heading("Agreed assumptions", 2), ...assumed.map((point) => `${bullet} ${titleOf(point.category)}: ${valueOf(point)}`), ""]
+    : [];
+  const deliverables = points.filter((point) => point.label === "Confirmed" && (point.category === "deliverable" || point.category === "feature"));
+  const checklist = deliverables.length ? [heading("Deliverables checklist", 2), ...deliverables.map((point) => `${format === "markdown" ? "- [ ]" : "☐"} ${valueOf(point)}`), ""] : [];
+  const approval = format === "whatsapp"
+    ? ["If everything looks right, please reply \"Approved\" and I'll get started."]
+    : [heading("Approval", 2), "Client name: ____________________", "Signature: ____________________", "Date: ____________________"];
+  const body = [heading("Project brief", 1), `Version date: ${formatDate(date)}`, "", ...sections, ...checklist, ...assumedNote, ...approval];
+  return format === "email"
+    ? ["Subject: Project brief for your approval", "", "Hi,", "", "Please find the agreed project brief below. If everything looks right, reply \"Approved\" and I'll get started.", "", ...body, "", "Best regards,", "[Your name]"].join("\n")
+    : body.join("\n");
+}

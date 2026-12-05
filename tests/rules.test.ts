@@ -46,6 +46,13 @@ describe("rules-only analysis", () => {
     expect(result.points.some((point) => point.category === "other")).toBe(false);
   });
 
+  it("treats 'looks like Zomato' as a vague comparison but not 'we would like a website'", () => {
+    const vague = rulesOnlyAnalysis("Build an app. Should look like the Zomato app.");
+    expect(vague.points.find((point) => point.category === "style")?.quotedSpan).toBe("look like the Zomato app");
+    const wish = rulesOnlyAnalysis("We would like a website for our school.");
+    expect(wish.points.find((point) => point.category === "style")?.label).toBe("Missing");
+  });
+
   it("puts the client's words, not the heading, into confirmed points", () => {
     const result = rulesOnlyAnalysis("Need online ordering and a gallery.");
     const features = result.points.filter((point) => point.category === "feature" && point.label === "Confirmed");

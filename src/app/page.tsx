@@ -115,7 +115,7 @@ export default function Home() {
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const next = await response.json() as AnalysisResult;
       setResult(next);
-      setNotice(next.usedFallback ? "Rules-only review · Groq was unavailable or is not configured." : "Analysis complete · every Confirmed point passed the quote check.");
+      setNotice(next.usedFallback ? `Rules-only review · ${next.fallbackReason ?? "Groq was unavailable"}.` : "Analysis complete · every Confirmed point passed the quote check.");
     } catch (reason) {
       const fallback = rulesOnlyAnalysis(requestText);
       setResult(fallback);

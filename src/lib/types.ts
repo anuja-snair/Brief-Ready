@@ -45,6 +45,8 @@ export interface AnalysisResult {
   points: BriefPoint[];
   questions: ClientQuestion[];
   usedFallback: boolean;
+  /** Why the rules-only analyser was used, e.g. "no API key". Never contains request text or secrets. */
+  fallbackReason?: string;
   piiWarnings: string[];
 }
 

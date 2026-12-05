@@ -1,37 +1,47 @@
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "./rules";
 import { verifyModelPoints } from "./verify";
 import { categories, labels } from "./types";
-import type { AnalysisResult, ModelPoint, PointCategory, PointLabel } from "./types";
+import type { AnalysisResult, ModelPoint } from "./types";
 
 const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
 
 function parseCandidates(content: string): ModelPoint[] {
   const parsed: unknown = JSON.parse(content);
   if (!parsed || typeof parsed !== "object" || !("points" in parsed) || !Array.isArray(parsed.points)) {
-    throw new Error("The model response did not contain a points array.");
+    throw new FallbackError("model reply had no points list");
   }
-  return parsed.points.map((candidate: unknown) => {
-    if (!candidate || typeof candidate !== "object") throw new Error("Invalid point from model.");
+  // Keep every well-formed point and skip malformed ones, so one slip by the
+  // model does not throw away the whole answer. Label and category casing is
+  // normalised ("confirmed" -> "Confirmed").
+  const valid: ModelPoint[] = [];
+  for (const candidate of parsed.points as unknown[]) {
+    if (!candidate || typeof candidate !== "object") continue;
     const item = candidate as Record<string, unknown>;
-    if (
-      typeof item.point !== "string" ||
-      typeof item.quotedSpan !== "string" ||
-      !categories.includes(item.category as PointCategory) ||
-      !labels.includes(item.label as PointLabel)
-    ) throw new Error("A model point did not match the expected schema.");
-    return {
+    const label = labels.find((value) => value.toLowerCase() === String(item.label ?? "").trim().toLowerCase());
+    const category = categories.find((value) => value === String(item.category ?? "").trim().toLowerCase()) ?? "other";
+    if (typeof item.point !== "string" || !label) continue;
+    valid.push({
       point: item.point.slice(0, 300),
-      category: item.category as PointCategory,
-      label: item.label as PointLabel,
-      quotedSpan: item.quotedSpan.slice(0, 500),
+      category,
+      label,
+      quotedSpan: typeof item.quotedSpan === "string" ? item.quotedSpan.slice(0, 500) : "",
       rationale: typeof item.rationale === "string" ? item.rationale.slice(0, 300) : "",
-    };
-  });
+    });
+  }
+  if (!valid.length) throw new FallbackError("model reply had no usable points");
+  return valid;
+}
+
+/** An error whose message is safe to show the user (no request text, no secrets). */
+class FallbackError extends Error {}
+
+function withReason(source: string, reason: string): AnalysisResult {
+  return { ...rulesOnlyAnalysis(source), fallbackReason: reason };
 }
 
 export async function analyzeRequest(source: string): Promise<AnalysisResult> {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return rulesOnlyAnalysis(source);
+  if (!apiKey) return withReason(source, "no GROQ_API_KEY is set on the server");
 
   try {
     const controller = new AbortController();
@@ -57,10 +67,10 @@ export async function analyzeRequest(source: string): Promise<AnalysisResult> {
           ],
         }),
       });
-      if (!response.ok) throw new Error(`Groq returned ${response.status}.`);
+      if (!response.ok) throw new FallbackError(`Groq returned HTTP ${response.status}`);
       const payload = await response.json();
       const content = payload.choices?.[0]?.message?.content;
-      if (typeof content !== "string") throw new Error("Groq returned an empty response.");
+      if (typeof content !== "string") throw new FallbackError("Groq returned an empty reply");
 
       const candidates = parseCandidates(content);
       const points = verifyModelPoints(candidates, source);
@@ -85,7 +95,16 @@ export async function analyzeRequest(source: string): Promise<AnalysisResult> {
     } finally {
       clearTimeout(timer);
     }
-  } catch {
-    return rulesOnlyAnalysis(source);
+  } catch (error) {
+    const reason = error instanceof FallbackError
+      ? error.message
+      : error instanceof Error && error.name === "AbortError"
+        ? "Groq took longer than 12 seconds"
+        : error instanceof SyntaxError
+          ? "model reply was not valid JSON"
+          : "Groq could not be reached";
+    // Logged without the request text, so Vercel logs show why the fallback ran.
+    console.warn(`BriefReady fallback: ${reason}`);
+    return withReason(source, reason);
   }
 }

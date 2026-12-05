@@ -39,6 +39,13 @@ describe("rules-only analysis", () => {
     expect(result.points.some((point) => point.category === "feature" && point.label === "Confirmed" && point.quotedSpan === "register")).toBe(true);
   });
 
+  it("recognises contracted content offers and payment wording", () => {
+    const result = rulesOnlyAnalysis("Students should pay the entry fee. We'll send the logo and event details.");
+    expect(result.points.find((point) => point.category === "integration")?.quotedSpan).toBe("pay the entry fee");
+    expect(result.points.find((point) => point.category === "content")?.label).toBe("Confirmed");
+    expect(result.points.some((point) => point.category === "other")).toBe(false);
+  });
+
   it("puts the client's words, not the heading, into confirmed points", () => {
     const result = rulesOnlyAnalysis("Need online ordering and a gallery.");
     const features = result.points.filter((point) => point.category === "feature" && point.label === "Confirmed");

@@ -115,7 +115,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
 
     const scopeQuote = sentence.match(/\b\d+\s*(?:pages?|screens?|sections?)\b/i)?.[0];
     if (scopeQuote) add("scope", scopeQuote);
-    const contentQuote = sentence.match(/\b(?:client|we|i)\s+(?:will|can)\s+(?:provide|supply|write|send)\s+[^,.!?]+|\b(?:content|copy|text|photos?|images?)\s+(?:provided|supplied)\s+by\s+[^,.!?]+/i)?.[0];
+    const contentQuote = sentence.match(/\b(?:client|we|i|they)(?:['’]ll|\s+will|\s+can)\s+(?:provide|supply|write|send|share|give)\s+[^,.!?]+|\b(?:content|copy|text|photos?|images?)\s+(?:provided|supplied)\s+by\s+[^,.!?]+/i)?.[0];
     if (contentQuote) add("content", contentQuote);
     const platformQuote = sentence.match(/\b(?:website|web app|mobile app|ios|android|desktop|browser)\b/i)?.[0];
     if (platformQuote) add("platform", platformQuote);
@@ -124,7 +124,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
       const bareApp = sentence.match(/\bapp\b/i)?.[0];
       if (bareApp) add("platform", bareApp, "Is this a website, a web app or a mobile app?");
     }
-    const integrationQuote = sentence.match(/\b(?:payment|checkout|stripe|razorpay|upi|integration)\b[^,.!?]*/i)?.[0];
+    const integrationQuote = sentence.match(/\b(?:payments?|pay|paying|checkout|stripe|razorpay|upi|integrations?)\b[^,.!?]*/i)?.[0];
     if (integrationQuote) add("integration", integrationQuote);
     const domainQuote = sentence.match(/\b(?:domain|hosting|hosted|server)\b[^,.!?]*/i)?.[0];
     if (domainQuote) add("domain", domainQuote);

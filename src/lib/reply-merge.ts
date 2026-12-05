@@ -44,7 +44,7 @@ const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
   integration: /\b(?:payments?|pay|stripe|razorpay|upi|checkout|integrat\w*|cash on (?:delivery|pickup))\b/i,
   domain: /\b(?:our|existing|own|we have|we['’]ll|we will|you can|please)\b[^.]{0,40}\b(?:domain|hosting)\b|\b(?:domain|hosting)\b[^.]{0,40}\b(?:handle|provide|set up|setup|own|existing|manage)\b/i,
   acceptance: /\b(?:definition of done|considered (?:complete|done|finished)|sign[- ]?off|done when|complete when|finished when|acceptance)\b/i,
-  style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?r scheme|fonts?)\b/i,
+  style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?rs?|colou?r (?:scheme|theme|palette)s?|themes?|shades|palette|fonts?|look and feel|layout)\b/i,
   feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b/i,
   goal: /\b(?:goal|purpose|aim)\b/i,
   deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b/i,

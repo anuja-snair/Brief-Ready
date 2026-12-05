@@ -56,4 +56,12 @@ describe("reading a client's reply", () => {
       { quote: "By March", label: undefined, number: 3 },
     ]);
   });
+
+  it("recognises a colour theme as the answer to the design question", () => {
+    const points = rulesOnlyAnalysis("Build a website for my bakery. I like simple websites with warm colours.").points;
+    const reply = "Hi,\nFor the first version, I want a simple and attractive homepage with our bakery name and featured products. The website should have a warm colour theme with cream, brown and pastel shades.\nThanks!";
+    const style = find(mergeClientReply(points, reply), "style");
+    expect(style?.label).toBe("Confirmed");
+    expect(style?.quotedSpan).toBe("The website should have a warm colour theme with cream, brown and pastel shades.");
+  });
 });

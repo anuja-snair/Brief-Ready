@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixtures from "./research-fixtures.example.json";
-import { detectPii, rulesOnlyAnalysis } from "../src/lib/rules";
+import { buildQuestions, detectPii, rulesOnlyAnalysis } from "../src/lib/rules";
 import { mergeClientReply } from "../src/lib/reply-merge";
 
 describe("rules-only analysis", () => {
@@ -51,6 +51,13 @@ describe("rules-only analysis", () => {
     expect(vague.points.find((point) => point.category === "style")?.quotedSpan).toBe("look like the Zomato app");
     const wish = rulesOnlyAnalysis("We would like a website for our school.");
     expect(wish.points.find((point) => point.category === "style")?.label).toBe("Missing");
+  });
+
+  it("asks for examples when the design wording is vague", () => {
+    const result = rulesOnlyAnalysis("Build a website. I like simple websites.");
+    const style = result.points.filter((point) => point.category === "style");
+    expect(style[0].rationale).toBe("Could you share 2–3 websites or examples whose look you like?");
+    expect(buildQuestions(style)[0].prompt).toBe("You mentioned “simple”. Could you share 2–3 websites or examples whose look you like?");
   });
 
   it("puts the client's words, not the heading, into confirmed points", () => {

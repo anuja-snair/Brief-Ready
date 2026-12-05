@@ -24,6 +24,15 @@ export const vagueTerms: { pattern: RegExp; question: string }[] = [
   { pattern: /\b(?:easy to use|intuitive)\b/i, question: "What should a user be able to do easily?" },
 ];
 
+const designQuestion = "Could you share 2–3 websites or examples whose look you like?";
+
+/** The question that settles a vague phrase; design wording always asks for examples. */
+export function clarifyFor(category: PointCategory, quote: string): string | undefined {
+  const vague = vagueTerms.find(({ pattern }) => pattern.test(quote));
+  if (!vague) return undefined;
+  return category === "style" && !comparison.test(quote) ? designQuestion : vague.question;
+}
+
 /**
  * A quote can be genuine and still vague: "Need it ASAP!" is in the request but
  * settles nothing. Any Confirmed point whose quote holds a vague term becomes
@@ -35,8 +44,8 @@ export function flagVagueTerms(points: BriefPoint[]): BriefPoint[] {
     // while still stating the goal clearly; those words get their own style or
     // deadline points, so the goal itself stays Confirmed.
     if (point.label !== "Confirmed" || point.category === "goal") return point;
-    const vague = vagueTerms.find(({ pattern }) => pattern.test(point.quotedSpan));
-    if (vague) return { ...point, label: "Unclear", rationale: vague.question };
+    const question = clarifyFor(point.category, point.quotedSpan);
+    if (question) return { ...point, label: "Unclear", rationale: question };
     // "Budget 20k" names an amount but not the currency or what it covers.
     if (point.category === "budget" && !/₹|\$|€|£|\b(?:rs\.?|inr|usd|eur|gbp|rupees?|dollars?)\b/i.test(point.quotedSpan)) {
       return { ...point, label: "Unclear", rationale: "Currency and inclusions are not explicit." };
@@ -123,7 +132,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     if (goal) add("goal", goal);
 
     const styleTerm = sentence.match(/\b(?:modern|simple|user[- ]friendly)\b/i)?.[0] ?? sentence.match(comparison)?.[0];
-    if (styleTerm) add("style", styleTerm, vagueTerms.find(({ pattern }) => pattern.test(styleTerm))?.question ?? "Please clarify the visual direction.");
+    if (styleTerm) add("style", styleTerm, clarifyFor("style", styleTerm) ?? designQuestion);
     else {
       const styleFact = sentence.match(/\b(?:brand guidelines|visual references|design system)\b[^.!?]*/i)?.[0];
       if (styleFact) add("style", styleFact);
@@ -193,7 +202,9 @@ function questionFor(point: BriefPoint, question: string): string {
   if (point.label !== "Unclear" || !point.quotedSpan) return question;
   const asked = point.category === "budget" && !vagueTerms.some(({ pattern }) => pattern.test(point.quotedSpan))
     ? "Which currency is that, and what should it include?"
-    : question;
+    : point.category === "style" && !comparison.test(point.quotedSpan)
+      ? designQuestion
+      : question;
   return `You mentioned “${point.quotedSpan.replace(/[.!?]+$/, "")}”. ${asked}`;
 }
 

@@ -17,7 +17,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "@/lib/rules";
 import { mergeClientReply } from "@/lib/reply-merge";
 import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
@@ -86,8 +86,23 @@ export default function Home() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [replyNotice, setReplyNotice] = useState("");
 
-  // Each step is its own screen; start every screen at the top.
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+
+  // Each step is its own screen; start every screen at the top unless a section was asked for.
+  useEffect(() => {
+    if (scrollTarget) return;
+    window.scrollTo({ top: 0 });
+    // Runs on step changes only; a pending section scroll is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+  useEffect(() => {
+    if (!scrollTarget) return;
+    const timer = setTimeout(() => {
+      document.getElementById(scrollTarget)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setScrollTarget(null);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [scrollTarget, step]);
 
   // A saved draft is offered, not loaded silently, so the page never looks
   // "stuck" on an old request.
@@ -206,10 +221,24 @@ export default function Home() {
     const order = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
     const updated = mergeClientReply(result.points, replyText, order);
     const changed = updated.filter((point, index) => point.label !== result.points[index]?.label).length;
+    if (!changed) {
+      setReplyNotice("Nothing in the reply answered an open item, so the brief is unchanged. Check the reply, or answer the items yourself in Review.");
+      return;
+    }
     setResult({ ...result, points: updated });
-    setReplyNotice(changed
-      ? `Updated ${changed} ${changed === 1 ? "item" : "items"} from the client's reply. Each one quotes the reply.`
-      : "Nothing in the reply answered an open item, so the brief is unchanged.");
+    setReplyText("");
+    setReplyNotice("");
+    const stillOpen = updated.filter((point) => point.label === "Missing" || point.label === "Unclear").length;
+    const toTick = updated.filter((point) => point.label === "Assumed" && !point.verified).length;
+    const summary = `Updated ${changed} ${changed === 1 ? "item" : "items"} from the client's reply. Each one quotes the reply.`;
+    if (stillOpen || toTick) {
+      // Show what changed and what is still open.
+      setNotice(`${summary} ${stillOpen ? `${stillOpen} still open.` : `${toTick} ${toTick === 1 ? "suggestion" : "suggestions"} to tick.`}`);
+      setStep(2);
+    } else {
+      setCopied("Everything is answered. Your agreed brief is ready.");
+      setScrollTarget("agreed");
+    }
   }
 
   function briefText(format: "markdown" | "email" | "whatsapp", kind: "draft" | "agreed" = "agreed") {
@@ -300,6 +329,21 @@ export default function Home() {
     const timer = setTimeout(() => setCopied(""), 2600);
     return () => clearTimeout(timer);
   }, [copied]);
+
+  // When the last open item is answered and every suggestion is ticked, move on to Share by itself.
+  const wasReady = useRef(signoffReady);
+  useEffect(() => {
+    if (step === 2 && signoffReady && !wasReady.current) {
+      const timer = setTimeout(() => {
+        wasReady.current = true;
+        setCopied("Everything is answered. Your agreed brief is ready.");
+        setStep(3);
+        setScrollTarget("agreed");
+      }, 700);
+      return () => clearTimeout(timer);
+    }
+    wasReady.current = signoffReady;
+  }, [signoffReady, step]);
 
   function showQuote(point: BriefPoint) {
     setSelectedQuote(point.quotedSpan);
@@ -485,7 +529,7 @@ export default function Home() {
           <div className="card-actions"><button className="button button-primary" onClick={mergeReply} disabled={!replyText.trim()}>Update brief</button></div>
         </section>
 
-        <section className={`card signoff ${signoffReady ? "is-ready" : "is-locked"}`}>
+        <section id="agreed" className={`card signoff ${signoffReady ? "is-ready" : "is-locked"}`}>
           <div className="card-head no-print"><h2>Agreed brief</h2><span className={`tag ${signoffReady ? "tag-ready" : ""}`}>{signoffReady ? "Ready to sign" : "Locked"}</span></div>
           {!signoffReady ? <p className="card-lede no-print">This unlocks when nothing is vague or missing and every suggestion is ticked. Right now: {unresolvedCount} open, {assumptions.filter((point) => !point.verified).length} to tick.</p> : <>
             <p className="card-lede no-print">A dated brief with each stated point&apos;s quote and an approval line for the client.</p>

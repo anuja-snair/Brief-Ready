@@ -180,6 +180,26 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .signoff.is-ready { border-color: var(--stated-ink); box-shadow: 0 0 0 4px var(--stated); }
 .signoff.is-locked { background: #fbfcfd; }
 
+/* ---- My briefs ---- */
+.bar-end { gap: var(--s1); flex-wrap: wrap; }
+.button.is-on { border-color: var(--ink); background: var(--sheet); }
+.button-danger { background: #b4361c; border-color: #b4361c; color: #fff; }
+.button-danger:hover:not(:disabled) { background: #922b15; border-color: #922b15; }
+.recent { margin-top: var(--s5); }
+.recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+.recent-head h2 { font-size: 20px; font-weight: 700; }
+.history-list { list-style: none; margin: var(--s2) 0 0; padding: 0; display: grid; gap: var(--s1); }
+.screen > .history-list { margin-top: var(--s4); }
+.history-item { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px var(--s3); background: var(--sheet); border: 1px solid var(--line); border-radius: 14px; }
+.history-item.is-current { border-color: var(--action); }
+.history-open { flex: 1; min-width: 0; display: grid; gap: 2px; border: 0; background: none; padding: 4px 0; text-align: left; }
+.history-open strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-open span { color: var(--muted); font-size: 13px; }
+.history-open:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.icon-button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+.icon-button:hover { background: var(--paper); color: #b4361c; }
+.empty { margin-top: var(--s4); padding: var(--s4); display: grid; justify-items: start; gap: var(--s2); background: var(--sheet); border: 1px dashed var(--line-strong); border-radius: var(--radius-card); color: var(--ink-soft); }
+
 /* ---- Footer and toast ---- */
 .foot { margin-top: var(--s6); color: var(--muted); font-size: 14px; text-align: center; }
 .toast { position: fixed; left: 50%; bottom: var(--s3); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; padding: 12px var(--s3); border-radius: 999px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; transition: opacity .2s ease, transform .2s ease; }
@@ -192,6 +212,7 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 @media (max-width: 640px) {
   .shell { width: calc(100% - 2 * var(--s2)); }
   .bar { grid-template-columns: 1fr auto; }
+  .bar-end .button { padding: 0 12px; }
   .progress { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
   .progress button { padding-right: 10px; font-size: 13px; }
   .screen { padding-top: var(--s4); }

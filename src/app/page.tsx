@@ -20,11 +20,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "@/lib/rules";
 import { mergeClientReply } from "@/lib/reply-merge";
+import { formatWhen, historyKey, newBriefId, readHistory, statusOf, titleFromRequest, upsertBrief, type SavedBrief } from "@/lib/history";
 import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
 
 const sampleRequest = "Build a modern website quickly for my bakery. Need online ordering and a gallery. Budget 20k.";
-const storageKey = "briefready-draft-v1";
 
 const defaultSuggestions: Record<string, { options: string[]; followup: string; reason: string }> = {
   scope: { options: ["5 pages", "8 pages", "12 pages"], followup: "How many main sections should a visitor need?", reason: "A small first version is easier to estimate and expand." },
@@ -41,21 +41,6 @@ const defaultSuggestions: Record<string, { options: string[]; followup: string; 
   deliverable: { options: ["Website plus handover", "Website plus training"], followup: "What should be handed over when the work is done?", reason: "Handover expectations belong in the agreed scope." },
 };
 
-type Draft = { requestText: string; result: AnalysisResult | null; replyHistory: string[] };
-
-function safeDraft(raw: string | null): Draft {
-  if (!raw) return { requestText: "", result: null, replyHistory: [] };
-  try {
-    const parsed = JSON.parse(raw);
-    return {
-      requestText: typeof parsed.requestText === "string" ? parsed.requestText : "",
-      result: parsed.result && Array.isArray(parsed.result.points) ? parsed.result : null,
-      replyHistory: Array.isArray(parsed.replyHistory) ? parsed.replyHistory.filter((item: unknown) => typeof item === "string") : [],
-    };
-  } catch {
-    return { requestText: "", result: null, replyHistory: [] };
-  }
-}
 
 function copyText(text: string) {
   return navigator.clipboard.writeText(text);
@@ -86,7 +71,6 @@ export default function Home() {
   const [helperAnswer, setHelperAnswer] = useState("");
   const [copied, setCopied] = useState("");
 
-  const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [typingPointId, setTypingPointId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -110,26 +94,67 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [scrollTarget, step]);
 
-  // A saved draft is offered, not loaded silently, so the page never looks
-  // "stuck" on an old request.
+  // "My briefs": every reviewed request is kept in this browser only.
+  const [history, setHistory] = useState<SavedBrief[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [view, setView] = useState<"steps" | "history">("steps");
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const historyLoaded = useRef(false);
+
   useEffect(() => {
-    const draft = safeDraft(window.localStorage.getItem(storageKey));
-    if (draft.requestText || draft.result) setSavedDraft(draft);
+    setHistory(readHistory(window.localStorage));
+    historyLoaded.current = true;
   }, []);
 
-  function restoreDraft() {
-    if (!savedDraft) return;
-    setRequestText(savedDraft.requestText);
-    setResult(savedDraft.result);
-    setReplyHistory(savedDraft.replyHistory);
-    setStep(savedDraft.result ? 2 : 1);
-    setSavedDraft(null);
-  }
+  // Keep the open brief up to date in the list as it changes.
+  useEffect(() => {
+    if (!currentId || !result) return;
+    setHistory((list) => {
+      const existing = list.find((item) => item.id === currentId);
+      return upsertBrief(list, {
+        id: currentId,
+        title: existing?.title ?? titleFromRequest(requestText),
+        createdAt: existing?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+        requestText,
+        result,
+        replyHistory,
+      });
+    });
+    // requestText is saved with the result it produced, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, replyHistory, currentId]);
 
   useEffect(() => {
-    if (!requestText && !result) return;
-    window.localStorage.setItem(storageKey, JSON.stringify({ requestText, result, replyHistory }));
-  }, [requestText, result, replyHistory]);
+    if (!historyLoaded.current) return;
+    try { window.localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* storage full or blocked: keep working */ }
+  }, [history]);
+
+  function openBrief(brief: SavedBrief) {
+    setRequestText(brief.requestText);
+    setResult(brief.result);
+    setReplyHistory(brief.replyHistory);
+    setCurrentId(brief.id);
+    setNotice("");
+    setReplyNotice("");
+    setReplyText("");
+    setSelectedQuote("");
+    setView("steps");
+    setStep(brief.result ? 2 : 1);
+  }
+
+  function deleteBrief(id: string) {
+    setHistory((list) => list.filter((item) => item.id !== id));
+    if (id === currentId) clearDraft(true);
+    setCopied("Brief deleted");
+  }
+
+  function deleteAllBriefs() {
+    setHistory([]);
+    setConfirmDeleteAll(false);
+    clearDraft(true);
+    setCopied("All briefs deleted from this browser");
+  }
 
   const points = result?.points ?? [];
   const questions = useMemo(() => buildQuestions(points), [points]);
@@ -160,11 +185,13 @@ export default function Home() {
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const next = await response.json() as AnalysisResult;
       setResult(next);
+      setCurrentId((id) => id ?? newBriefId());
       setStep(2);
       setNotice(next.usedFallback ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.` : "Every stated point passed the quote check.");
     } catch (reason) {
       const fallback = rulesOnlyAnalysis(requestText);
       setResult(fallback);
+      setCurrentId((id) => id ?? newBriefId());
       setStep(2);
       setNotice("Reviewed with the built-in rules only, because the review service could not be reached.");
       setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");
@@ -289,19 +316,22 @@ export default function Home() {
     setTypingPointId(null);
   }
 
-  function clearDraft() {
-    window.localStorage.removeItem(storageKey);
+  function clearDraft(keepView = false) {
+    // Starts a fresh brief; saved briefs stay in "My briefs".
+    setCurrentId(null);
     setReplyHistory([]);
-    setSavedDraft(null);
+    if (!keepView) setView("steps");
     setStep(1);
     setRequestText("");
     setResult(null);
     setNotice("");
+    setReplyNotice("");
     setError("");
     setReplyText("");
     setSelectedQuote("");
     setSelectedSource("request");
   }
+
 
   const titleFor = (point: BriefPoint) => decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point;
   const openPoints = points.filter((point) => point.label === "Unclear" || point.label === "Missing");
@@ -403,6 +433,19 @@ export default function Home() {
     </article>;
   }
 
+  function renderBriefRow(brief: SavedBrief) {
+    const status = statusOf(brief);
+    const label = status.ready ? "Ready to sign" : status.open ? `${status.open} open` : status.toTick ? `${status.toTick} to tick` : "Not reviewed";
+    return <li key={brief.id} className={`history-item${brief.id === currentId ? " is-current" : ""}`}>
+      <button className="history-open" onClick={() => openBrief(brief)}>
+        <strong>{brief.title}</strong>
+        <span>Updated {formatWhen(brief.updatedAt)}{brief.id === currentId ? ", open now" : ""}</span>
+      </button>
+      <span className={`tag${status.ready ? " tag-ready" : ""}`}>{label}</span>
+      <button className="icon-button" onClick={() => deleteBrief(brief.id)} aria-label={`Delete brief: ${brief.title}`}><X size={16} aria-hidden="true" /></button>
+    </li>;
+  }
+
   const steps: [1 | 2 | 3, string][] = [[1, "Paste"], [2, "Review"], [3, "Share"]];
 
   return (
@@ -411,18 +454,16 @@ export default function Home() {
         <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
         <ol className="progress" aria-label="Steps">
           {steps.map(([number, name]) => <li key={number} className={step === number ? "current" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
-            <button onClick={() => setStep(number)} disabled={number > 1 && !result}><span className="dot">{step > number ? <Check size={12} aria-hidden="true" /> : number}</span>{name}</button>
+            <button onClick={() => { setView("steps"); setStep(number); }} disabled={number > 1 && !result}><span className="dot">{step > number ? <Check size={12} aria-hidden="true" /> : number}</span>{name}</button>
           </li>)}
         </ol>
-        <div className="bar-end">{(requestText || result) && <button className="button button-ghost button-small" onClick={clearDraft}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}</div>
+        <div className="bar-end">
+          <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => { setView(view === "history" ? "steps" : "history"); setConfirmDeleteAll(false); }} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>
+          {(requestText || result) && <button className="button button-ghost button-small" onClick={() => clearDraft()}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}
+        </div>
       </header>
 
-      {step === 1 && <section className="screen no-print">
-        {savedDraft && !result && <div className="banner" role="status">
-          <span>You have a saved draft from earlier.</span>
-          <button className="button button-small" onClick={restoreDraft}>Continue it</button>
-          <button className="button button-ghost button-small" onClick={clearDraft}>Start new</button>
-        </div>}
+      {view === "steps" && step === 1 && <section className="screen no-print">
         <h1>What did the client ask for?</h1>
         <p className="lede">Paste their message as it is. BriefReady separates what they actually said from what still needs an answer.</p>
         <div className="paper">
@@ -436,14 +477,18 @@ export default function Home() {
         {pii.length > 0 && <p className="warning" role="alert"><AlertTriangle size={16} aria-hidden="true" /> This message may contain a {pii.join(" and ")}. Remove it before reviewing.</p>}
         {error && <p className="warning" role="alert">{error}</p>}
         <div className="step-nav">
-          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> Leave out names, phone numbers and emails. Your draft is kept only in this browser.</p>
+          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> Leave out names, phone numbers and emails. Your briefs are saved only in this browser, visible to you alone.</p>
           <button className="button button-primary" onClick={analyze} disabled={loading || !requestText.trim()}>
             {loading ? <><LoaderCircle className="spin" size={17} aria-hidden="true" /> Reviewing</> : "Review request"}
           </button>
         </div>
+        {history.length > 0 && <section className="recent">
+          <div className="recent-head"><h2>Recent briefs</h2><button className="link" onClick={() => setView("history")}>See all {history.length}</button></div>
+          <ul className="history-list">{history.slice(0, 3).map(renderBriefRow)}</ul>
+        </section>}
       </section>}
 
-      {step === 2 && result && <section className="screen no-print">
+      {view === "steps" && step === 2 && result && <section className="screen no-print">
         <h1>Here&apos;s what the request says</h1>
         <p className="lede">Mint is stated clearly. Yellow is too vague to build from. Anything not mentioned is listed as missing.</p>
         <div className="paper message" id="message" aria-label="The client's message with highlights">
@@ -482,7 +527,7 @@ export default function Home() {
         </div>
       </section>}
 
-      {step === 3 && result && <section className="screen">
+      {view === "steps" && step === 3 && result && <section className="screen">
         <div className="no-print">
           <h1>Send this to the client</h1>
           <p className="lede">Ask the open questions, share the draft brief, then paste their reply to update it.</p>
@@ -572,6 +617,22 @@ export default function Home() {
         <div className="step-nav no-print">
           <button className="button button-ghost" onClick={() => setStep(2)}>Back to review</button>
         </div>
+      </section>}
+
+      {view === "history" && <section className="screen no-print">
+        <h1>My briefs</h1>
+        <p className="lede">Every request you review is saved here automatically. They are stored only in this browser on this device, so nobody else can see them, not even us.</p>
+        {history.length ? <>
+          <ul className="history-list">{history.map(renderBriefRow)}</ul>
+          <div className="step-nav">
+            {confirmDeleteAll
+              ? <><p className="fine">Delete all {history.length} briefs from this browser? This cannot be undone.</p><button className="button button-ghost" onClick={() => setConfirmDeleteAll(false)}>Keep them</button><button className="button button-danger" onClick={deleteAllBriefs}>Delete all</button></>
+              : <><button className="button button-ghost" onClick={() => setView("steps")}>Back</button><button className="button button-ghost" onClick={() => setConfirmDeleteAll(true)}>Delete all briefs</button></>}
+          </div>
+        </> : <div className="empty">
+          <p>No briefs yet. Paste a client&apos;s request to start your first one.</p>
+          <button className="button button-primary" onClick={() => clearDraft()}>Start a brief</button>
+        </div>}
       </section>}
 
       <footer className="foot no-print">No quote, no claim. Every stated point keeps the client&apos;s own words.</footer>

@@ -9,7 +9,7 @@ const brief = (id: string, updatedAt: number, extra: Partial<SavedBrief> = {}): 
   updatedAt,
   requestText: `Request ${id}`,
   result: null,
-  replyHistory: [],
+  replyHistory: [], versions: [],
   ...extra,
 });
 

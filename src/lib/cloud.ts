@@ -13,6 +13,7 @@ export interface BriefRow {
   request_text: string;
   result: unknown;
   reply_history: unknown;
+  versions: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -24,6 +25,7 @@ export function toRow(brief: SavedBrief): BriefRow {
     request_text: brief.requestText.slice(0, 12000),
     result: brief.result,
     reply_history: brief.replyHistory,
+    versions: brief.versions,
     created_at: new Date(brief.createdAt).toISOString(),
     updated_at: new Date(brief.updatedAt).toISOString(),
   };
@@ -40,6 +42,7 @@ export function fromRow(row: unknown): SavedBrief | null {
     requestText: item.request_text,
     result: item.result,
     replyHistory: item.reply_history,
+    versions: item.versions,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now(),
     createdAt: Number.isFinite(createdAt) ? createdAt : undefined,
   });
@@ -67,7 +70,7 @@ export function mergeBriefs(base: SavedBrief[], incoming: SavedBrief[], limit = 
 export async function loadAccountBriefs(client: SupabaseClient): Promise<SavedBrief[]> {
   const { data, error } = await client
     .from("briefs")
-    .select("id,title,request_text,result,reply_history,created_at,updated_at")
+    .select("id,title,request_text,result,reply_history,versions,created_at,updated_at")
     .order("updated_at", { ascending: false })
     .limit(maxAccountBriefs);
   if (error) throw error;

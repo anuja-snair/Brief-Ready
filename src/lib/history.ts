@@ -1,4 +1,5 @@
 import type { AnalysisResult } from "./types";
+import { sanitiseVersions, type BriefVersion } from "./versions";
 
 /**
  * "My briefs": every reviewed request. Guests keep them in this browser's storage;
@@ -12,6 +13,8 @@ export interface SavedBrief {
   requestText: string;
   result: AnalysisResult | null;
   replyHistory: string[];
+  /** Every saved state of the brief, oldest first. */
+  versions: BriefVersion[];
 }
 
 export const historyKey = "briefready-history-v1";
@@ -60,6 +63,7 @@ export function sanitiseBrief(value: unknown): SavedBrief | null {
     requestText: brief.requestText,
     result: brief.result && Array.isArray(brief.result.points) ? brief.result : null,
     replyHistory: Array.isArray(brief.replyHistory) ? brief.replyHistory.filter((item) => typeof item === "string") : [],
+    versions: sanitiseVersions((brief as { versions?: unknown }).versions),
   };
 }
 
@@ -86,6 +90,7 @@ export function readHistory(storage: Pick<Storage, "getItem" | "removeItem">): S
         requestText: legacy.requestText,
         result: legacy.result && Array.isArray(legacy.result.points) ? legacy.result : null,
         replyHistory: Array.isArray(legacy.replyHistory) ? legacy.replyHistory : [],
+        versions: [],
       });
     }
     storage.removeItem(legacyDraftKey);

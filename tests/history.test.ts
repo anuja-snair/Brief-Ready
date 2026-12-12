@@ -12,7 +12,7 @@ function memoryStorage(initial: Record<string, string>) {
 }
 
 const brief = (id: string, updatedAt: number, requestText = "Build a website."): SavedBrief => ({
-  id, title: titleFromRequest(requestText), createdAt: updatedAt, updatedAt, requestText, result: rulesOnlyAnalysis(requestText), replyHistory: [],
+  id, title: titleFromRequest(requestText), createdAt: updatedAt, updatedAt, requestText, result: rulesOnlyAnalysis(requestText), replyHistory: [], versions: [],
 });
 
 describe("My briefs", () => {

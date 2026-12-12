@@ -10,6 +10,7 @@ import {
   Copy,
   FileText,
   HelpCircle,
+  History as HistoryIcon,
   LoaderCircle,
   LogIn,
   LogOut,
@@ -24,6 +25,7 @@ import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from 
 import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
+import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
 import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
 
@@ -72,6 +74,11 @@ export default function Home() {
   const [replyText, setReplyText] = useState("");
   // Every reply merged so far, so quotes from earlier replies can still be checked after the box is cleared.
   const [replyHistory, setReplyHistory] = useState<string[]>([]);
+  // Every saved state of the open brief (see lib/versions.ts).
+  const [versions, setVersions] = useState<BriefVersion[]>([]);
+  const [compareA, setCompareA] = useState<number | null>(null);
+  const [compareB, setCompareB] = useState<number | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<number | null>(null);
   const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
   const [helperAnswer, setHelperAnswer] = useState("");
@@ -106,7 +113,7 @@ export default function Home() {
   const historyRef = useRef(history);
   historyRef.current = history;
   const [currentId, setCurrentId] = useState<string | null>(null);
-  const [view, setView] = useState<"steps" | "history">("steps");
+  const [view, setView] = useState<"steps" | "history" | "versions">("steps");
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
@@ -122,10 +129,19 @@ export default function Home() {
       requestText,
       result,
       replyHistory,
+      versions,
     });
     // requestText is saved with the result it produced, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result, replyHistory, currentId]);
+  }, [result, replyHistory, versions, currentId]);
+
+  // Edits are grouped: a version is saved once the user pauses for a moment, not on every click.
+  useEffect(() => {
+    if (!result) return;
+    const points = result.points;
+    const timer = setTimeout(() => setVersions((list) => list.length ? addVersion(list, points, "edit") : list), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
 
   // Remember which brief and step are open, so a refresh (or returning from Google sign-in) comes back to it.
   const restored = useRef(false);
@@ -207,6 +223,9 @@ export default function Home() {
     setRequestText(brief.requestText);
     setResult(brief.result);
     setReplyHistory(brief.replyHistory);
+    // Briefs saved before version history start with their current state as version 1.
+    setVersions(brief.versions.length ? brief.versions : brief.result ? addVersion([], brief.result.points, "review", "", brief.updatedAt) : []);
+    setConfirmRestore(null);
     setCurrentId(brief.id);
     setNotice("");
     setReplyNotice("");
@@ -257,6 +276,7 @@ export default function Home() {
       setReplyHistory([]);
       setReplyText("");
     }
+    const recordReview = (points: BriefPoint[]) => setVersions((list) => addVersion(sameBrief ? list : [], points, "review"));
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
@@ -266,12 +286,14 @@ export default function Home() {
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const next = await response.json() as AnalysisResult;
       setResult(next);
+      recordReview(next.points);
       setCurrentId(briefId);
       setStep(2);
       setNotice(next.usedFallback ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.` : "Every stated point passed the quote check.");
     } catch (reason) {
       const fallback = rulesOnlyAnalysis(requestText);
       setResult(fallback);
+      recordReview(fallback.points);
       setCurrentId(briefId);
       setStep(2);
       setNotice("Reviewed with the built-in rules only, because the review service could not be reached.");
@@ -341,6 +363,7 @@ export default function Home() {
       return;
     }
     setResult({ ...result, points: updated });
+    setVersions((list) => addVersion(addVersion(list, result.points, "edit"), updated, "reply", replyText));
     setReplyHistory((history) => [...history, replyText]);
     setReplyText("");
     setReplyNotice("");
@@ -397,11 +420,32 @@ export default function Home() {
     setTypingPointId(null);
   }
 
+  function restoreVersion(version: BriefVersion) {
+    if (!result) return;
+    // Keep any unsaved edits as their own version first, then add the restored state on top.
+    const before = addVersion(versions, result.points, "edit");
+    const after = addVersion(before, version.points, "restore", `Version ${version.number}`);
+    setVersions(after);
+    setResult({ ...result, points: structuredClone(version.points) });
+    setConfirmRestore(null);
+    if (after === before) {
+      setConfirmRestore(null);
+      setCopied(`Version ${version.number} is the same as the current brief, so nothing changed.`);
+      return;
+    }
+    const current = after.at(-1)?.number ?? version.number;
+    setCompareA(version.number === current ? null : before.at(-1)?.number ?? null);
+    setCompareB(current);
+    setCopied(`Restored version ${version.number}. The brief before it is still in the history.`);
+  }
+
   function clearDraft(keepView = false) {
     // Starts a fresh brief; saved briefs stay in "My briefs".
     setCurrentId(null);
     setReplyHistory([]);
-    if (!keepView) setView("steps");
+    setVersions([]);
+    setConfirmRestore(null);
+    if (!keepView || view === "versions") setView("steps");
     setStep(1);
     setRequestText("");
     setResult(null);
@@ -583,6 +627,7 @@ export default function Home() {
         </ol>
         <div className="bar-end">
           <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => { setView(view === "history" ? "steps" : "history"); setConfirmDeleteAll(false); }} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>
+          {result && <button className={`button button-ghost button-small${view === "versions" ? " is-on" : ""}`} onClick={() => { setView(view === "versions" ? "steps" : "versions"); setConfirmRestore(null); }} aria-pressed={view === "versions"}><HistoryIcon size={14} aria-hidden="true" /> History{versions.length ? ` (${versions.length})` : ""}</button>}
           {(requestText || result) && <button className="button button-ghost button-small" onClick={() => clearDraft()}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}
           {store.enabled && (store.user
             ? <details className="account" ref={accountMenu}>
@@ -770,6 +815,65 @@ export default function Home() {
           <button className="button button-ghost" onClick={() => setStep(2)}>Back to review</button>
         </div>
       </section>}
+
+      {view === "versions" && result && (() => {
+        const latest = versions.at(-1)?.number ?? 0;
+        const pick = (wanted: number | null, fallback: number) => versions.find((item) => item.number === wanted) ?? versions.find((item) => item.number === fallback) ?? versions[0];
+        const first = pick(compareA, versions.at(-2)?.number ?? versions[0]?.number ?? 0);
+        const second = pick(compareB, latest);
+        const rows = first && second ? compareRows(first.points, second.points) : [];
+        const changedCount = rows.filter((row) => row.changed).length;
+        return <section className="screen no-print">
+          <h1>Version history</h1>
+          <p className="lede">Every review, client reply and burst of edits is saved as a version. Compare any two, or go back to an earlier one. Going back adds a new version, so nothing is ever lost.</p>
+
+          {versions.length >= 2 && first && second && <section className="card compare" id="compare" aria-labelledby="compare-title">
+            <h2 id="compare-title">Compare two versions</h2>
+            <div className="compare-pick">
+              <label>From <select value={first.number} onChange={(event) => setCompareA(Number(event.target.value))}>{versions.map((item) => <option key={item.id} value={item.number}>Version {item.number}: {causeLabel[item.cause]}</option>)}</select></label>
+              <label>To <select value={second.number} onChange={(event) => setCompareB(Number(event.target.value))}>{versions.map((item) => <option key={item.id} value={item.number}>Version {item.number}: {causeLabel[item.cause]}{item.number === latest ? " (current)" : ""}</option>)}</select></label>
+            </div>
+            <p className="fine">{first.number === second.number ? "Pick two different versions to see what changed." : changedCount ? `${changedCount} of ${rows.length} decisions changed. Changed rows are marked.` : "These two versions are the same."}</p>
+            <div className="compare-table-wrap">
+              <table className="compare-table">
+                <thead><tr><th scope="col">Decision</th><th scope="col">Version {first.number}</th><th scope="col">Version {second.number}</th></tr></thead>
+                <tbody>{rows.map((row) => <tr key={row.category} className={row.changed ? "is-changed" : undefined}>
+                  <th scope="row">{row.title}{row.changed && <span className="sr-only"> (changed)</span>}</th>
+                  <td>{row.before}</td>
+                  <td>{row.after}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>}
+
+          <ol className="versions">
+            {[...versions].reverse().map((item) => <li key={item.id} className={`version${item.number === latest ? " is-current" : ""}`}>
+              <div className="version-head">
+                <strong>Version {item.number}</strong>
+                <span className="tag">{causeLabel[item.cause]}</span>
+                {item.number === latest && <span className="tag tag-ready">Current</span>}
+                <span className="version-when">{formatWhen(item.at)}</span>
+              </div>
+              {item.cause === "reply" && item.note && <blockquote className="version-note">{item.note.length > 280 ? `${item.note.slice(0, 280)}…` : item.note}</blockquote>}
+              {item.cause === "restore" && item.note && <p className="fine">Went back to {item.note}.</p>}
+              <ul className="version-changes">
+                {item.changes.slice(0, 6).map((line) => <li key={line}>{line}</li>)}
+                {item.changes.length > 6 && <li>and {item.changes.length - 6} more</li>}
+              </ul>
+              <div className="version-actions">
+                {item.number !== latest && <button className="link" onClick={() => { setCompareA(item.number); setCompareB(latest); setScrollTarget("compare"); }}>Compare with current</button>}
+                {item.number !== latest && (confirmRestore === item.number
+                  ? <span className="confirm-row" role="alert">Go back to version {item.number}? The current brief stays in the history.
+                      <button className="button button-small" onClick={() => restoreVersion(item)}>Restore</button>
+                      <button className="button button-ghost button-small" onClick={() => setConfirmRestore(null)}>Cancel</button>
+                    </span>
+                  : <button className="button button-ghost button-small" onClick={() => setConfirmRestore(item.number)}><RotateCcw size={14} aria-hidden="true" /> Restore this version</button>)}
+              </div>
+            </li>)}
+          </ol>
+          <div className="step-nav"><button className="button button-ghost" onClick={() => setView("steps")}>Back to the brief</button></div>
+        </section>;
+      })()}
 
       {view === "history" && <section className="screen no-print">
         <h1>My briefs</h1>

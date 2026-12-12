@@ -59,8 +59,16 @@ export function clarifyFor(category: PointCategory, quote: string): string | und
  * settles nothing. Any Confirmed point whose quote holds a vague term becomes
  * Unclear, with the question that would settle it.
  */
+// A vague phrase about the look ("design should be simple and beautiful") belongs to Design,
+// whichever item the AI filed it under, so the client is asked for examples, not for features.
+const aboutDesign = /\b(?:design|look|looks|style|theme|colou?rs?)\b|डिज़ाइन|डिजाइन|लुक|ഡിസൈൻ|ലുക്ക്|டிசைன்|வடிவமைப்பு|லுக்/i;
+
 export function flagVagueTerms(points: BriefPoint[]): BriefPoint[] {
-  return points.map((point) => {
+  return points.map((original) => {
+    const misfiled = ["feature", "deliverable", "scope", "other"].includes(original.category)
+      && original.label !== "Missing" && aboutDesign.test(original.quotedSpan)
+      && vagueTerms.some(({ pattern }) => pattern.test(original.quotedSpan));
+    const point = misfiled ? { ...original, category: "style" as const, point: "Design references", editedValue: original.editedValue === original.point ? "Design references" : original.editedValue } : original;
     // The goal sentence often carries vague words ("a modern website for my bakery")
     // while still stating the goal clearly; those words get their own style or
     // deadline points, so the goal itself stays Confirmed.

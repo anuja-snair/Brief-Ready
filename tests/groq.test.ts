@@ -148,3 +148,19 @@ describe("translating the client's words for the English brief", () => {
     expect(await translateTexts(["ഹോം, മെനു", "അടിപൊളി"], "Malayalam")).toEqual({ translations: ["Home, menu", "maybe something"], unsure: [false, true] });
   });
 });
+
+describe("vague design words filed under the wrong item", () => {
+  it("moves them to Design, so the client is asked for examples rather than features", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const tamil = "வணக்கம், என் துணிக்கடைக்கு ஒரு இணையதளம் வேண்டும். ஆடைகளை ஆன்லைனில் விற்க வேண்டும். டிசைன் சிம்பிள் மற்றும் அழகான இருக்க வேண்டும். சீக்கிரம் வேண்டும். பட்ஜெட் 30000 ரூபாய்.";
+    vi.stubGlobal("fetch", groqReply(JSON.stringify({ points: [
+      { point: "Simple, beautiful design", category: "feature", label: "Confirmed", quotedSpan: "டிசைன் சிம்பிள் மற்றும் அழகான இருக்க வேண்டும்", confidence: "high" },
+    ] })));
+    const result = await analyzeRequest(tamil);
+    const design = result.points.find((point) => point.quotedSpan === "டிசைன் சிம்பிள் மற்றும் அழகான இருக்க வேண்டும்");
+    expect(design).toMatchObject({ category: "style", label: "Unclear" });
+    expect(result.points.some((point) => point.category === "feature" && point.label === "Missing")).toBe(true);
+    const { localQuestion } = await import("../src/lib/language");
+    expect(localQuestion(design!, "ta")).toContain("இணையதளங்கள் அல்லது உதாரணங்களை அனுப்ப முடியுமா");
+  });
+});

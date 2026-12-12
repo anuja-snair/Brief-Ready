@@ -277,9 +277,43 @@ export function useBriefStore() {
     setAuthError("");
     const { error } = await client.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}${window.location.pathname}` },
+      // Always show Google's account chooser, so switching accounts is possible.
+      options: { redirectTo: `${window.location.origin}${window.location.pathname}`, queryParams: { prompt: "select_account" } },
     });
     if (error) setAuthError("Couldn't start Google sign-in. Check your connection and try again.");
+  }, []);
+
+  /** Email and password sign-in. Returns a message to show, or "" when signed in. */
+  const signInWithEmail = useCallback(async (email: string, password: string): Promise<string> => {
+    const client = getSupabase();
+    if (!client) return "Accounts aren't set up on this server.";
+    setAuthError("");
+    const { error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (!error) return "";
+    if (/confirm/i.test(error.message)) return "Confirm your email first: open the link we sent you, then sign in.";
+    if (/invalid/i.test(error.message)) return "That email and password don't match an account. Check them, or create an account.";
+    return "Couldn't sign in right now. Check your connection and try again.";
+  }, []);
+
+  /** Creates an account. Returns { message, signedIn }: signedIn is false when the email has to be confirmed first. */
+  const signUpWithEmail = useCallback(async (name: string, email: string, password: string): Promise<{ message: string; signedIn: boolean }> => {
+    const client = getSupabase();
+    if (!client) return { message: "Accounts aren't set up on this server.", signedIn: false };
+    setAuthError("");
+    const { data, error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { full_name: name.trim() }, emailRedirectTo: `${window.location.origin}${window.location.pathname}` },
+    });
+    if (error) {
+      if (/registered|exists/i.test(error.message)) return { message: "There's already an account with this email. Sign in instead.", signedIn: false };
+      if (/password/i.test(error.message)) return { message: "Choose a longer password: at least 8 characters.", signedIn: false };
+      return { message: "Couldn't create the account right now. Check your connection and try again.", signedIn: false };
+    }
+    // An existing email comes back with no identities, so nobody learns which emails have accounts.
+    if (data.user && !data.user.identities?.length) return { message: "There's already an account with this email. Sign in instead.", signedIn: false };
+    if (!data.session) return { message: `Almost done: open the link we sent to ${email.trim()} to confirm it, then sign in.`, signedIn: false };
+    return { message: "", signedIn: true };
   }, []);
 
   /** Returns false when changes could not be saved first; pass force to sign out anyway. */
@@ -333,6 +367,8 @@ export function useBriefStore() {
     remove,
     removeAll,
     signIn,
+    signInWithEmail,
+    signUpWithEmail,
     signOut,
     toMove,
     moveDismissed,

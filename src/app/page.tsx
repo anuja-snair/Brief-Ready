@@ -15,10 +15,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Eye,
+  EyeOff,
   RotateCcw,
+  Trash2,
+  UserRound,
   ShieldCheck,
   Sparkles,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "@/lib/rules";
@@ -126,6 +129,7 @@ export default function Home() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<"steps" | "history" | "versions">("steps");
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   // Keep the open brief up to date in the list as it changes.
@@ -202,6 +206,49 @@ export default function Home() {
     setGuestChosen(true);
     try { window.localStorage.setItem(guestKey, "1"); } catch { /* fine */ }
   }
+  /** Back to the sign-in page, from "Sign in" in the header or "Switch account". */
+  function openSignIn() {
+    setGuestChosen(false);
+    setAuthMessage("");
+    try { window.localStorage.removeItem(guestKey); } catch { /* fine */ }
+  }
+
+  // Email and password, as well as Google.
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authName, setAuthName] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [authMessage, setAuthMessage] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const emailLooksRight = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail.trim());
+  const canSubmitAuth = emailLooksRight && authPassword.length >= (authMode === "signup" ? 8 : 1) && (authMode === "signin" || authName.trim().length > 0) && !authBusy;
+
+  async function submitAuth(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canSubmitAuth) return;
+    setAuthBusy(true);
+    setAuthMessage("");
+    try {
+      if (authMode === "signin") {
+        setAuthMessage(await store.signInWithEmail(authEmail, authPassword));
+      } else {
+        const { message } = await store.signUpWithEmail(authName, authEmail, authPassword);
+        setAuthMessage(message);
+        if (message && !/already/.test(message)) { setAuthMode("signin"); setAuthPassword(""); }
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function switchAccount() {
+    accountMenu.current?.removeAttribute("open");
+    const done = await store.signOut();
+    if (done) openSignIn();
+    else setConfirmSignOut(true);
+  }
+
   const showWelcome = store.enabled && guestChosen === false && store.ready && !store.user;
   const waiting = store.enabled && (guestChosen === null || !store.ready) && !store.user;
 
@@ -249,7 +296,20 @@ export default function Home() {
     setStep(brief.result ? 2 : 1);
   }
 
+  function openMyBriefs(open: boolean) {
+    setView(open ? "history" : "steps");
+    setConfirmDeleteAll(false);
+    setConfirmDeleteId(null);
+  }
+
+  /** Opens a saved brief straight on its version history. */
+  function openVersions(brief: SavedBrief) {
+    openBrief(brief);
+    if (brief.result) setView("versions");
+  }
+
   function deleteBrief(id: string) {
+    setConfirmDeleteId(null);
     store.remove(id);
     if (id === currentId) clearDraft(true);
     setCopied("Brief deleted");
@@ -654,13 +714,24 @@ export default function Home() {
   function renderBriefRow(brief: SavedBrief) {
     const status = statusOf(brief);
     const label = status.ready ? "Ready to sign" : status.open ? `${status.open} open` : status.toTick ? `${status.toTick} to tick` : "Not reviewed";
-    return <li key={brief.id} className={`history-item${brief.id === currentId ? " is-current" : ""}`}>
+    const versionCount = brief.versions.length || (brief.result ? 1 : 0);
+    const confirming = confirmDeleteId === brief.id;
+    return <li key={brief.id} className={`history-item${brief.id === currentId ? " is-current" : ""}${confirming ? " is-confirming" : ""}`}>
       <button className="history-open" onClick={() => openBrief(brief)}>
         <strong>{brief.title}</strong>
         <span>Updated {formatWhen(brief.updatedAt)}{brief.id === currentId ? ", open now" : ""}</span>
       </button>
       <span className={`tag${status.ready ? " tag-ready" : ""}`}>{label}</span>
-      <button className="icon-button" onClick={() => deleteBrief(brief.id)} aria-label={`Delete brief: ${brief.title}`}><X size={16} aria-hidden="true" /></button>
+      {confirming
+        ? <span className="row-confirm" role="alert">
+            <span>Delete this brief and its {versionCount === 1 ? "version" : `${versionCount} versions`}?</span>
+            <button className="button button-ghost button-small" onClick={() => setConfirmDeleteId(null)}>Keep</button>
+            <button className="button button-danger button-small" onClick={() => deleteBrief(brief.id)}>Delete</button>
+          </span>
+        : <span className="row-actions">
+            {brief.result && <button className="button button-ghost button-small" onClick={() => openVersions(brief)} aria-label={`Versions of ${brief.title}`}><HistoryIcon size={14} aria-hidden="true" /> Versions ({versionCount})</button>}
+            <button className="icon-button" onClick={() => setConfirmDeleteId(brief.id)} aria-label={`Delete brief: ${brief.title}`} title="Delete"><Trash2 size={16} aria-hidden="true" /></button>
+          </span>}
     </li>;
   }
 
@@ -672,6 +743,7 @@ export default function Home() {
   }
 
   if (showWelcome) {
+    const signingUp = authMode === "signup";
     return (
       <main className="shell welcome">
         <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
@@ -679,30 +751,56 @@ export default function Home() {
           <section className="welcome-body">
             <h1>Turn vague client requests into clear briefs.</h1>
             <p className="lede">See what the client actually said, what&apos;s vague and what&apos;s missing. Send the right questions, and keep the brief updated until they sign it off.</p>
-            <div className="welcome-actions">
-              <button className="google-button" onClick={() => void store.signIn()}>
-                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-                Continue with Google
-              </button>
-              <button className="button button-ghost" onClick={continueAsGuest}>Continue as a guest</button>
-            </div>
-            {store.authError && <p className="warning" role="alert">{store.authError}</p>}
-            <p className="fine welcome-fine"><ShieldCheck size={15} aria-hidden="true" /> <span>Signed in, your briefs live in a private account you can open on any device. As a guest, they stay in this browser. <a href="/privacy">Privacy</a></span></p>
+            <aside className="preview" aria-label="Example of a reviewed request">
+              <p className="preview-label">A client wrote:</p>
+              <p className="preview-message">Need a <mark className="hl hl-stated">website for my bakery</mark> with <mark className="hl hl-stated">online ordering</mark>. Something <mark className="hl hl-vague">modern</mark>, and <mark className="hl hl-vague">quickly</mark> please.</p>
+              <ul className="preview-items">
+                <li><span>Online ordering</span><span className="tag tag-ready">Confirmed</span></li>
+                <li><span>Deadline: &ldquo;quickly&rdquo;</span><span className="tag tag-vague">Unclear</span></li>
+                <li><span>Number of pages</span><span className="tag">Missing</span></li>
+              </ul>
+            </aside>
           </section>
 
-          <aside className="preview" aria-label="Example of a reviewed request">
-            <p className="preview-label">A client wrote:</p>
-            <p className="preview-message">Need a <mark className="hl hl-stated">website for my bakery</mark> with <mark className="hl hl-stated">online ordering</mark>. Something <mark className="hl hl-vague">modern</mark>, and <mark className="hl hl-vague">quickly</mark> please. Budget <mark className="hl hl-vague">20k</mark>.</p>
-            <ul className="preview-items">
-              <li><span>Online ordering</span><span className="tag tag-ready">Confirmed</span></li>
-              <li><span>Deadline: &ldquo;quickly&rdquo;</span><span className="tag tag-vague">Unclear</span></li>
-              <li><span>Number of pages</span><span className="tag">Missing</span></li>
-            </ul>
-            <div className="preview-question">
-              <p className="preview-label">Question to send:</p>
-              <p>You mentioned &ldquo;quickly&rdquo;. What date do you need the site live by?</p>
-            </div>
-          </aside>
+          <section className="auth-card" aria-labelledby="auth-title">
+            <h2 id="auth-title">{signingUp ? "Create your account" : "Sign in to BriefReady"}</h2>
+            <p className="fine">{signingUp ? "Your briefs are saved privately, on any device." : "Pick up your briefs on any device."}</p>
+
+            <form className="auth-form" onSubmit={(event) => void submitAuth(event)} noValidate>
+              {signingUp && <label className="field">
+                <span>Your name</span>
+                <input value={authName} onChange={(event) => setAuthName(event.target.value)} autoComplete="name" />
+              </label>}
+              <label className="field">
+                <span>Email</span>
+                <input type="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} autoComplete="email" inputMode="email" />
+              </label>
+              <label className="field">
+                <span>Password{signingUp && <em> (at least 8 characters)</em>}</span>
+                <span className="password">
+                  <input type={showPassword ? "text" : "password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} />
+                  <button type="button" className="icon-button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button>
+                </span>
+              </label>
+              {authMessage && <p className={/Almost done|confirm/.test(authMessage) ? "notice" : "warning"} role="alert">{authMessage}</p>}
+              {store.authError && <p className="warning" role="alert">{store.authError}</p>}
+              <button className="button button-primary auth-submit" type="submit" disabled={!canSubmitAuth}>
+                {authBusy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : null}
+                {signingUp ? "Create account" : "Sign in"}
+              </button>
+            </form>
+
+            <p className="auth-switch">{signingUp ? "Already have an account?" : "New to BriefReady?"} <button className="link" onClick={() => { setAuthMode(signingUp ? "signin" : "signup"); setAuthMessage(""); }}>{signingUp ? "Sign in" : "Create an account"}</button></p>
+
+            <div className="auth-or" aria-hidden="true"><span>or</span></div>
+
+            <button className="google-button" onClick={() => void store.signIn()}>
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+              Continue with Google
+            </button>
+            <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>
+            <p className="fine welcome-fine"><ShieldCheck size={15} aria-hidden="true" /> <span>As a guest, briefs stay in this browser only. You can sign in later and move them into your account. <a href="/privacy">Privacy</a></span></p>
+          </section>
         </div>
         <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
       </main>
@@ -712,16 +810,14 @@ export default function Home() {
   return (
     <main className="shell">
       <header className="bar no-print">
-        <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
+        <button className="brand brand-button" onClick={() => clearDraft()} title="Start a new brief" aria-label="BriefReady: start a new brief"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</button>
         <ol className="progress" aria-label="Steps">
           {steps.map(([number, name]) => <li key={number} className={step === number ? "current" : step > number ? "done" : ""} aria-current={step === number ? "step" : undefined}>
             <button onClick={() => { setView("steps"); setStep(number); }} disabled={number > 1 && !result}><span className="dot">{step > number ? <Check size={12} aria-hidden="true" /> : number}</span>{name}</button>
           </li>)}
         </ol>
         <div className="bar-end">
-          <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => { setView(view === "history" ? "steps" : "history"); setConfirmDeleteAll(false); }} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>
-          {result && <button className={`button button-ghost button-small${view === "versions" ? " is-on" : ""}`} onClick={() => { setView(view === "versions" ? "steps" : "versions"); setConfirmRestore(null); }} aria-pressed={view === "versions"}><HistoryIcon size={14} aria-hidden="true" /> History{versions.length ? ` (${versions.length})` : ""}</button>}
-          {(requestText || result) && <button className="button button-ghost button-small" onClick={() => clearDraft()}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}
+          {!store.enabled && <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => openMyBriefs(view !== "history")} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>}
           {store.enabled && (store.user
             ? <details className="account" ref={accountMenu}>
                 <summary className="account-chip" aria-label={`Account: ${store.user.name}. ${syncLabel}`}>
@@ -733,10 +829,25 @@ export default function Home() {
                   <strong>{store.user.name}</strong>
                   {store.user.email && <span className="account-email">{store.user.email}</span>}
                   <span className={`sync sync-${store.sync}`} role="status">{syncLabel}</span>
-                  <button className="button button-ghost button-small" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={14} aria-hidden="true" /> Sign out</button>
+                  <hr />
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openMyBriefs(true); }}><FileText size={15} aria-hidden="true" /> My briefs{history.length ? <span className="menu-count">{history.length}</span> : null}</button>
+                  <button className="menu-item" onClick={() => void switchAccount()}><UserRound size={15} aria-hidden="true" /> Switch account</button>
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={15} aria-hidden="true" /> Sign out</button>
                 </div>
               </details>
-            : <button className="button button-small" onClick={() => void store.signIn()} disabled={!store.ready}><LogIn size={14} aria-hidden="true" /> Sign in</button>)}
+            : <details className="account" ref={accountMenu}>
+                <summary className="account-chip" aria-label="Guest: briefs saved in this browser">
+                  <span className="avatar avatar-guest" aria-hidden="true"><UserRound size={16} /></span>
+                  <span className="account-first">Guest</span>
+                </summary>
+                <div className="account-menu">
+                  <strong>Guest</strong>
+                  <span className="account-email">Your briefs are saved in this browser only.</span>
+                  <hr />
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openMyBriefs(true); }}><FileText size={15} aria-hidden="true" /> My briefs{history.length ? <span className="menu-count">{history.length}</span> : null}</button>
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openSignIn(); }} disabled={!store.ready}><LogIn size={15} aria-hidden="true" /> Sign in</button>
+                </div>
+              </details>)}
         </div>
       </header>
 
@@ -1011,7 +1122,7 @@ export default function Home() {
               </div>
             </li>)}
           </ol>
-          <div className="step-nav"><button className="button button-ghost" onClick={() => setView("steps")}>Back to the brief</button></div>
+          <div className="step-nav"><button className="button button-ghost" onClick={() => openMyBriefs(true)}>Back to My briefs</button><button className="button button-ghost" onClick={() => setView("steps")}>Open the brief</button></div>
         </section>;
       })()}
 

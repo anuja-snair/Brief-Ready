@@ -920,10 +920,13 @@ export default function Home() {
                   <hr />
                   <span className="menu-label">Switch account</span>
                   <span className="menu-account is-current" aria-current="true"><span className="avatar" aria-hidden="true">{store.user.name.trim().charAt(0).toUpperCase() || "A"}</span><span className="menu-account-text"><strong>{store.user.name}</strong><span>{store.user.email}</span></span><Check size={15} aria-label="Current account" /></span>
-                  {knownAccounts.filter((account) => account.id !== store.user?.id).map((account) => <button key={account.email} className="menu-account" onClick={() => void chooseAccount(account)}>
-                    <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
-                    <span className="menu-account-text"><strong>{account.name}</strong><span>{isSignedIn(account) ? account.email : "Signed out"}</span></span>
-                  </button>)}
+                  {knownAccounts.filter((account) => account.id !== store.user?.id).map((account) => <span key={account.email} className="menu-account-row">
+                    <button className="menu-account" onClick={() => void chooseAccount(account)}>
+                      <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
+                      <span className="menu-account-text"><strong>{account.name}</strong><span>{isSignedIn(account) ? account.email : "Signed out"}</span></span>
+                    </button>
+                    {!isSignedIn(account) && <button className="icon-button" onClick={() => forgetKnown(account.email)} aria-label={`Remove ${account.name} from this device`} title="Remove from this device"><X size={15} aria-hidden="true" /></button>}
+                  </span>)}
                   <button className="menu-item" onClick={() => void addAccount()}><UserRound size={15} aria-hidden="true" /> Add another account</button>
                   <hr />
                   <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={15} aria-hidden="true" /> Sign out of {store.user.name.split(" ")[0]}</button>

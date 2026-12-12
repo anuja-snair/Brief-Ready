@@ -153,6 +153,15 @@ The examples in `tests/` are written by the team and are not real client data. E
 - Accounts: Google sign-in, briefs moved from the browser, the same briefs on a phone, and a second person's account seeing none of them.
 - Full runs in English, Hindi, Malayalam, Tamil and Hinglish: request, questions, client reply, and the agreed brief downloaded in both languages.
 - Client replies answered in parts, with lists, and with answers out of order.
+- Reliability, checked in a browser:
+  - empty or whitespace-only input can't be submitted, and "asdf" is refused with a clear message
+  - input stops at 12,000 characters
+  - double-clicking Review creates one brief, not two
+  - starting a new brief while a review is running discards the old review
+  - refreshing reopens the same brief on the same step
+  - pasting the same client reply twice is refused, and a reply that answers nothing says so
+  - deleting the open brief, then refreshing, starts a clean page
+  - with the AI service unreachable, the review still runs on the built-in rules
 
 ### With real users
 

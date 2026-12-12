@@ -343,6 +343,8 @@ export default function Home() {
   }
 
   function openBrief(brief: SavedBrief) {
+    analysisRun.current += 1;
+    setLoading(false);
     setRequestText(brief.requestText);
     setResult(brief.result);
     setReplyHistory(brief.replyHistory);
@@ -403,9 +405,17 @@ export default function Home() {
   const sourceText = selectedSource === "client reply" ? replySource : requestText;
   const selectedIndex = selectedQuote ? sourceText.indexOf(selectedQuote) : -1;
 
+  // A review that finishes after the user has started a new brief or opened another one is ignored.
+  const analysisRun = useRef(0);
+
   async function analyze() {
     if (!requestText.trim()) {
       setError("Paste a project request to begin.");
+      return;
+    }
+    // "asdf" or "hi" can't be reviewed: ask for the real message rather than invent a brief.
+    if (requestText.trim().split(/\s+/).length < 3 || requestText.replace(/[^\p{L}]/gu, "").length < 10) {
+      setError("That's too short to review. Paste the client's full message, at least a sentence about what they want built.");
       return;
     }
     setLoading(true);
@@ -425,6 +435,8 @@ export default function Home() {
       setReplyText("");
     }
     const recordReview = (points: BriefPoint[]) => setVersions((list) => addVersion(sameBrief ? list : [], points, "review"));
+    const run = ++analysisRun.current;
+    const stale = () => run !== analysisRun.current;
     try {
       const response = await fetch("/api/analyze", {
         method: "POST",
@@ -433,6 +445,7 @@ export default function Home() {
       });
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
       const reply = await response.json() as AnalysisResult;
+      if (stale()) return;
       const next = { ...reply, language: isClientLanguage(reply.language) ? reply.language : language };
       setResult(next);
       recordReview(next.points);
@@ -442,6 +455,7 @@ export default function Home() {
         ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.${language === "en" ? "" : " The built-in rules only read part of a request that isn't in English, so ask the client about anything marked missing."}`
         : `Every stated point passed the quote check.${languageNote}`);
     } catch (reason) {
+      if (stale()) return;
       const fallback = { ...rulesOnlyAnalysis(text), language };
       setResult(fallback);
       recordReview(fallback.points);
@@ -450,7 +464,7 @@ export default function Home() {
       setNotice("Reviewed with the built-in rules only, because the review service could not be reached.");
       setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
   }
 
@@ -505,6 +519,12 @@ export default function Home() {
 
   function mergeReply() {
     if (!result || !replyText.trim()) return;
+    // The same reply pasted twice must not be read again against the questions that are left.
+    const normalise = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
+    if (replyHistory.some((earlier) => normalise(earlier) === normalise(replyText))) {
+      setReplyNotice("This reply was already added to the brief. Paste the client's new reply instead.");
+      return;
+    }
     // Numbered answers ("2. Six pages") map to the questions in the order they were last sent,
     // even if answering some of them has since renumbered the list on screen.
     const currentOrder = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
@@ -647,6 +667,8 @@ export default function Home() {
 
   function clearDraft(keepView = false) {
     // Starts a fresh brief; saved briefs stay in "My briefs".
+    analysisRun.current += 1;
+    setLoading(false);
     setCurrentId(null);
     setReplyHistory([]);
     setVersions([]);
@@ -966,7 +988,7 @@ export default function Home() {
         <p className="lede">Paste their message as it is. BriefReady separates what they actually said from what still needs an answer.</p>
         <div className="paper">
           <label className="sr-only" htmlFor="request">The client&apos;s message</label>
-          <textarea id="request" maxLength={12000} value={requestText} onChange={(event) => setRequestText(event.target.value)} placeholder="e.g. Hi! Can you build a modern website for my bakery? We need online ordering…" />
+          <textarea id="request" maxLength={12000} value={requestText} onChange={(event) => { setRequestText(event.target.value); setError(""); }} placeholder="e.g. Hi! Can you build a modern website for my bakery? We need online ordering…" />
           <div className="paper-foot">
             <button className="link" onClick={() => setRequestText(sampleRequest)}>Try an example</button>
             <span>{requestText.length.toLocaleString()} / 12,000</span>

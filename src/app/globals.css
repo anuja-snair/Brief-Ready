@@ -422,3 +422,14 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
   .row-confirm { flex-wrap: wrap; }
 }
 .avatar-guest { background: var(--paper); color: var(--ink-soft); border: 1px solid var(--line-strong); }
+
+/* ---- Switch account: accounts used on this device ---- */
+.account-choices { list-style: none; margin: var(--s3) 0 var(--s2); padding: 0; display: grid; gap: 8px; }
+.account-choices li { display: flex; align-items: center; gap: 4px; }
+.account-choice { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--sheet); color: var(--ink); font: inherit; text-align: left; }
+.account-choice:hover { border-color: var(--ink); background: var(--paper); }
+.account-choice .avatar { flex: none; }
+.account-choice-text { flex: 1; min-width: 0; display: grid; }
+.account-choice-text strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-choice-text span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-choice-via { flex: none; font-size: 12px; font-weight: 700; color: var(--muted); }

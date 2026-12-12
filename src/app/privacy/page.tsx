@@ -21,7 +21,8 @@ export default function PrivacyPage() {
         <p>Your briefs are saved only in your own browser on this device. They are never sent to our database, and nobody else can see them, including us. Clearing your browser data removes them.</p>
 
         <h2>If you sign in with Google</h2>
-        <p>We receive your name and email address from Google. We use them only to sign you in and to show whose account is open. We never see your Google password.</p>
+        <p>You can sign in with Google or with an email and password. From Google we receive your name and email address, and we never see your Google password. If you use a password, it is stored only as a secure hash by Supabase, our sign-in provider, and we can never read it. We use your name and email only to sign you in and to show whose account is open.</p>
+        <p>To make &ldquo;Switch account&rdquo; quicker, this browser remembers the name and email of accounts used on it, never a password. You can remove any of them from the Choose an account screen.</p>
         <p>Your briefs (the request you paste, the review, your edits and the client replies you add) are stored in your private account in a Supabase database hosted in Mumbai, India. Database security rules make sure each account can only read and change its own briefs.</p>
 
         <h2>When you review a request</h2>

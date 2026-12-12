@@ -19,6 +19,7 @@ export interface AccountUser {
   id: string;
   name: string;
   email: string;
+  provider: "google" | "email";
 }
 
 const unsyncedKey = (userId: string) => `briefready-unsynced-${userId}`;
@@ -29,7 +30,8 @@ function userFrom(session: Session | null): AccountUser | null {
   if (!user) return null;
   const meta = user.user_metadata ?? {};
   const name = String(meta.full_name || meta.name || user.email || "Your account");
-  return { id: user.id, name, email: user.email ?? "" };
+  const provider = user.app_metadata?.provider === "google" ? "google" : "email";
+  return { id: user.id, name, email: user.email ?? "", provider };
 }
 
 function readUnsynced(userId: string): { briefs: SavedBrief[]; deletes: string[] } {
@@ -271,14 +273,14 @@ export function useBriefStore() {
     }
   }, [scheduleFlush]);
 
-  const signIn = useCallback(async () => {
+  const signIn = useCallback(async (loginHint?: string) => {
     const client = getSupabase();
     if (!client) return;
     setAuthError("");
     const { error } = await client.auth.signInWithOAuth({
       provider: "google",
       // Always show Google's account chooser, so switching accounts is possible.
-      options: { redirectTo: `${window.location.origin}${window.location.pathname}`, queryParams: { prompt: "select_account" } },
+      options: { redirectTo: `${window.location.origin}${window.location.pathname}`, queryParams: loginHint ? { login_hint: loginHint } : { prompt: "select_account" } },
     });
     if (error) setAuthError("Couldn't start Google sign-in. Check your connection and try again.");
   }, []);

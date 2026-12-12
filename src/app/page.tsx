@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   RotateCcw,
+  X,
   Trash2,
   UserRound,
   ShieldCheck,
@@ -28,6 +29,7 @@ import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from 
 import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
+import { forgetAccount, loadKnownAccounts, rememberAccount, saveKnownAccounts, type KnownAccount } from "@/lib/known-accounts";
 import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
 import { clientLanguages, detectLanguage, forProduct, formatDateIn, isClientLanguage, languageName, needsEnglish, wording, type ClientLanguage } from "@/lib/language";
 import { briefMessage, briefSections, entriesFor, formatDate, hasDecision, questionsMessage, textsToShowInEnglish, textsToTranslate, titleOf, translationKey, valueIn, valuesFor, type BriefView } from "@/lib/messages";
@@ -206,11 +208,44 @@ export default function Home() {
     setGuestChosen(true);
     try { window.localStorage.setItem(guestKey, "1"); } catch { /* fine */ }
   }
-  /** Back to the sign-in page, from "Sign in" in the header or "Switch account". */
-  function openSignIn() {
+  /** Back to the sign-in page, from "Sign in" in the header, "Sign out" or "Switch account". */
+  function openSignIn(choosing = false) {
     setGuestChosen(false);
+    setChoosingAccount(choosing && knownAccounts.length > 0);
     setAuthMessage("");
     try { window.localStorage.removeItem(guestKey); } catch { /* fine */ }
+  }
+
+  // Accounts used on this device, offered by "Switch account".
+  const [knownAccounts, setKnownAccounts] = useState<KnownAccount[]>([]);
+  const [choosingAccount, setChoosingAccount] = useState(false);
+  useEffect(() => { setKnownAccounts(loadKnownAccounts()); }, []);
+  const signedInUser = store.user;
+  useEffect(() => {
+    if (!signedInUser?.email) return;
+    setKnownAccounts((list) => {
+      const next = rememberAccount(list, { email: signedInUser.email, name: signedInUser.name, provider: signedInUser.provider });
+      saveKnownAccounts(next);
+      return next;
+    });
+  }, [signedInUser?.email, signedInUser?.name, signedInUser?.provider]);
+  const passwordInput = useRef<HTMLInputElement>(null);
+
+  function chooseAccount(account: KnownAccount) {
+    if (account.provider === "google") { void store.signIn(account.email); return; }
+    setChoosingAccount(false);
+    setAuthMode("signin");
+    setAuthEmail(account.email);
+    setAuthPassword("");
+    setAuthMessage("");
+    window.setTimeout(() => passwordInput.current?.focus(), 0);
+  }
+
+  function forgetKnown(email: string) {
+    const next = forgetAccount(knownAccounts, email);
+    setKnownAccounts(next);
+    saveKnownAccounts(next);
+    if (!next.length) setChoosingAccount(false);
   }
 
   // Email and password, as well as Google.
@@ -245,7 +280,7 @@ export default function Home() {
   async function switchAccount() {
     accountMenu.current?.removeAttribute("open");
     const done = await store.signOut();
-    if (done) openSignIn();
+    if (done) openSignIn(true);
     else setConfirmSignOut(true);
   }
 
@@ -266,6 +301,7 @@ export default function Home() {
   async function signOut(force = false) {
     const done = await store.signOut(force);
     setConfirmSignOut(!done);
+    if (done) openSignIn();
   }
 
   async function moveBriefs() {
@@ -763,7 +799,23 @@ export default function Home() {
             </aside>
           </section>
 
-          <section className="auth-card" aria-labelledby="auth-title">
+          {choosingAccount ? <section className="auth-card" aria-labelledby="auth-title">
+            <h2 id="auth-title">Choose an account</h2>
+            <p className="fine">Accounts used on this device.</p>
+            <ul className="account-choices">
+              {knownAccounts.map((account) => <li key={account.email}>
+                <button className="account-choice" onClick={() => chooseAccount(account)}>
+                  <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
+                  <span className="account-choice-text"><strong>{account.name}</strong><span>{account.email}</span></span>
+                  <span className="account-choice-via">{account.provider === "google" ? "Google" : "Password"}</span>
+                </button>
+                <button className="icon-button" onClick={() => forgetKnown(account.email)} aria-label={`Remove ${account.email} from this device`} title="Remove from this device"><X size={15} aria-hidden="true" /></button>
+              </li>)}
+            </ul>
+            {store.authError && <p className="warning" role="alert">{store.authError}</p>}
+            <button className="button button-ghost auth-guest" onClick={() => { setChoosingAccount(false); setAuthEmail(""); setAuthPassword(""); }}>Use another account</button>
+            <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>
+          </section> : <section className="auth-card" aria-labelledby="auth-title">
             <h2 id="auth-title">{signingUp ? "Create your account" : "Sign in to BriefReady"}</h2>
             <p className="fine">{signingUp ? "Your briefs are saved privately, on any device." : "Pick up your briefs on any device."}</p>
 
@@ -779,7 +831,7 @@ export default function Home() {
               <label className="field">
                 <span>Password{signingUp && <em> (at least 8 characters)</em>}</span>
                 <span className="password">
-                  <input type={showPassword ? "text" : "password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} />
+                  <input ref={passwordInput} type={showPassword ? "text" : "password"} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} autoComplete={signingUp ? "new-password" : "current-password"} />
                   <button type="button" className="icon-button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button>
                 </span>
               </label>
@@ -801,7 +853,7 @@ export default function Home() {
             </button>
             <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>
             <p className="fine welcome-fine"><ShieldCheck size={15} aria-hidden="true" /> <span>As a guest, briefs stay in this browser only. You can sign in later and move them into your account. <a href="/privacy">Privacy</a></span></p>
-          </section>
+          </section>}
         </div>
         <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
       </main>
@@ -846,7 +898,7 @@ export default function Home() {
                   <span className="account-email">Your briefs are saved in this browser only.</span>
                   <hr />
                   <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openMyBriefs(true); }}><FileText size={15} aria-hidden="true" /> My briefs{history.length ? <span className="menu-count">{history.length}</span> : null}</button>
-                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openSignIn(); }} disabled={!store.ready}><LogIn size={15} aria-hidden="true" /> Sign in</button>
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openSignIn(true); }} disabled={!store.ready}><LogIn size={15} aria-hidden="true" /> Sign in</button>
                 </div>
               </details>)}
         </div>

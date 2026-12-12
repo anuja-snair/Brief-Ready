@@ -22,6 +22,8 @@ export const vagueTerms: { pattern: RegExp; question: string; kind?: "deadline" 
   { pattern: comparison, question: "Which parts of that reference should we use as inspiration?" },
   { pattern: /\b(?:soon|urgent(?:ly)?|fast)\b/i, question: "What date do you need this delivered by?" },
   { pattern: /\b(?:clean|sleek|nice|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
+  // "Next month" gives no date to plan or quote against. Not when a day is given too ("by 15th next month").
+  { pattern: /^(?![\s\S]*[0-9०-९൦-൯௦-௯])[\s\S]*?(?:\bnext\s+(?:month|week)\b|\bagle\s+(?:mahine|hafte)\b|अगले\s+(?:महीने|हफ्ते|हफ़्ते|सप्ताह)|അടുത്ത\s+(?:മാസം|ആഴ്ച)|அடுத்த\s+(?:மாதம்|வாரம்))/i, question: "What exact date do you need this delivered by?", kind: "deadline" },
   { pattern: /\b(?:cheap|affordable|low[- ]cost)\b/i, question: "What budget range should we plan for?" },
   { pattern: /\b(?:easy to use|intuitive)\b/i, question: "What should a user be able to do easily?" },
   // Hinglish
@@ -212,7 +214,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     const contentQuote = sentence.match(/\b(?:client|we|i|they)(?:['’]ll|\s+will|\s+can)\s+(?:provide|supply|write|send|share|give)\s+[^,.!?]+|\b(?:content|copy|text|photos?|images?)\s+(?:provided|supplied)\s+by\s+[^,.!?]+/i)?.[0];
     if (contentQuote) add("content", contentQuote);
     const platformQuote = sentence.match(/\b(?:website|web app|mobile app|ios|android|desktop|browser)\b/i)?.[0]
-      ?? sentence.match(/वेबसाइट|വെബ്സൈറ്റ്|இணையதளம்|வெப்சைட்|இணைய தளம்/)?.[0];
+      ?? sentence.match(/(?:एंड्रॉइड|एंड्रॉयड|ആൻഡ്രോയിഡ്|ஆண்ட்ராய்டு|मोबाइल|മൊബൈൽ|மொபைல்)\s*(?:ऐप|ആപ്പ്|ஆப்|செயலி)?|वेबसाइट|വെബ്സൈറ്റ്|இணையதளம்|வெப்சைட்|இணைய தளம்/)?.[0]?.trim();
     if (platformQuote) add("platform", platformQuote);
     else {
       // "an app" on its own does not say web or mobile, so it stays Unclear.

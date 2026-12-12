@@ -213,3 +213,55 @@ describe("English beside the client's words, for users who don't read their lang
     expect(briefMessage(rulesOnlyAnalysis(requests.ta).points, "draft", "text")).toContain("Website language");
   });
 });
+
+describe("wording sent back to a Malayalam client who wants an Android app", () => {
+  const request = "നമസ്കാരം, എന്റെ ട്യൂഷൻ സെന്ററിന് ഒരു ആപ്പ് വേണം. കുട്ടികൾക്ക് ക്ലാസ് നോട്ടുകൾ കാണാനും ഫീസ് ഓൺലൈനായി അടയ്ക്കാനും പറ്റണം. ഡിസൈൻ മോഡേൺ ആയിരിക്കണം. അടുത്ത മാസം തന്നെ വേണം. ബജറ്റ് 40000 രൂപ.";
+
+  it("asks for an exact date instead of taking 'next month' as the deadline", async () => {
+    const { points } = rulesOnlyAnalysis(request);
+    const deadline = points.find((point) => point.category === "deadline");
+    expect(deadline?.label).toBe("Unclear");
+    const { flagVagueTerms } = await import("../src/lib/rules");
+    const fromAi = flagVagueTerms([{ id: "d", point: "Next month", category: "deadline", label: "Confirmed", quotedSpan: "അടുത്ത മാസം തന്നെ വേണം", rationale: "", editedValue: "Next month", source: "request", verified: false } as never]);
+    expect(fromAi[0].label).toBe("Unclear");
+    const dated = flagVagueTerms([{ id: "d", point: "15 next month", category: "deadline", label: "Confirmed", quotedSpan: "by 15th next month", rationale: "", editedValue: "15 next month", source: "request", verified: false } as never]);
+    expect(dated[0].label).toBe("Confirmed");
+  });
+
+  it("says 'app' not 'website', 'your' not 'my', and 'budget' once", async () => {
+    const { questionsMessage } = await import("../src/lib/messages");
+    const { points } = rulesOnlyAnalysis(request);
+    const withPlatform = [...points.filter((point) => point.category !== "platform"),
+      { id: "p", point: "Android app", category: "platform", label: "Confirmed", quotedSpan: "ആൻഡ്രോയിഡ് മൊബൈൽ ആപ്പ് മാത്രം മതി", rationale: "", editedValue: "ആൻഡ്രോയിഡ് മൊബൈൽ ആപ്പ് മാത്രം മതി", source: "client reply", verified: false } as never];
+    const language = withPlatform.find((point) => point.category === "language")!;
+    const text = questionsMessage(withPlatform, [{ id: "q", pointId: language.id, prompt: "Which language should the website be in: English, your language, or both?", whyWeAsk: "" }] as never, "whatsapp", "ml");
+    expect(text).toContain("ആപ്പ് ഏത് ഭാഷയിലായിരിക്കണം");
+    expect(text).not.toContain("വെബ്സൈറ്റ്");
+    expect(text).not.toContain("എന്റെ");
+    expect(text).toContain("ബജറ്റ്: 40000 രൂപ");
+  });
+
+  it("keeps 'website' when the client wants a website", async () => {
+    const { questionsMessage } = await import("../src/lib/messages");
+    const { points } = rulesOnlyAnalysis(requests.ta);
+    const language = points.find((point) => point.category === "language")!;
+    const text = questionsMessage(points, [{ id: "q", pointId: language.id, prompt: "", whyWeAsk: "" }] as never, "whatsapp", "ta");
+    expect(text).toContain("இணையதளம் எந்த மொழியில்");
+  });
+});
+
+describe("an app-only Malayalam brief", () => {
+  it("has no 'website' anywhere in the questions or the Scope section", async () => {
+    const { questionsMessage, briefMessage } = await import("../src/lib/messages");
+    const request = "എന്റെ ട്യൂഷൻ സെന്ററിന് ഒരു ആൻഡ്രോയിഡ് ആപ്പ് വേണം. ഡിസൈൻ മോഡേൺ ആയിരിക്കണം.";
+    const { points, questions } = rulesOnlyAnalysis(request);
+    const asked = questionsMessage(points, questions, "whatsapp", "ml");
+    const brief = briefMessage(points, "agreed", "text", new Date(), { language: "ml", clientLanguage: "ml" });
+    const english = briefMessage(points, "agreed", "text", new Date(), { language: "en", clientLanguage: "ml" });
+    for (const text of [asked, brief]) expect(text).not.toMatch(/വെബ്സൈറ്റ്/);
+    expect(points.find((point) => point.category === "platform")?.label).toBe("Confirmed");
+    expect(brief).toContain("ആപ്പിന്റെ ഭാഷ");
+    expect(english).toContain("App language");
+    expect(english).not.toMatch(/website/i);
+  });
+});

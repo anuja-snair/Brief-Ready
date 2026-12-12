@@ -268,3 +268,60 @@ const dateLocale: Record<ClientLanguage, string> = { en: "en-GB", hi: "hi-IN", h
 export function formatDateIn(language: ClientLanguage, date = new Date()): string {
   return date.toLocaleDateString(dateLocale[language], { day: "numeric", month: "long", year: "numeric" });
 }
+
+const appWords = /\b(?:apps?|android|ios|iphone|mobile)\b|ऐप|एंड्रॉइड|മൊബൈൽ|ആപ്പ്|ആൻഡ്രോയിഡ്|ஆப்|செயலி|ஆண்ட்ராய்டு|மொபைல்/i;
+const siteWords = /\b(?:web\s?sites?|web\s?app|site)\b|वेबसाइट|വെബ്സൈറ്റ്|വെബ് ആപ്പ്|இணையதள|வெப்சைட்/i;
+
+/** True when the client has only ever said "app" (never a website), so "website" in our fixed wording would be wrong. */
+export function wantsOnlyApp(points: BriefPoint[]): boolean {
+  const said = points
+    .filter((point) => ["platform", "deliverable", "goal"].includes(point.category) && point.label !== "Missing")
+    .map((point) => `${point.editedValue} ${point.quotedSpan}`)
+    .join(" ");
+  return appWords.test(said) && !siteWords.test(said);
+}
+
+/** Our fixed "website" wording and its app version. Only these exact phrases change, never the client's words. */
+const appPhrases: [string, string][] = [
+  ["Which language should the website be in", "Which language should the app be in"],
+  ["Website language", "App language"],
+  ["A site in two languages", "An app in two languages"],
+  ["वेबसाइट किस भाषा में होनी चाहिए", "ऐप किस भाषा में होना चाहिए"],
+  ["वेबसाइट की भाषा", "ऐप की भाषा"],
+  ["Website kis language mein honi chahiye", "App kis language mein hona chahiye"],
+  ["Website ki language", "App ki language"],
+  ["വെബ്സൈറ്റ് ഏത് ഭാഷയിലായിരിക്കണം", "ആപ്പ് ഏത് ഭാഷയിലായിരിക്കണം"],
+  ["വെബ്സൈറ്റിന്റെ ഭാഷ", "ആപ്പിന്റെ ഭാഷ"],
+  ["இணையதளம் எந்த மொழியில் இருக்க வேண்டும்", "செயலி எந்த மொழியில் இருக்க வேண்டும்"],
+  ["இணையதளத்தின் மொழி", "செயலியின் மொழி"],
+  // Design examples: other apps, not websites.
+  ["2–3 websites or examples", "2–3 apps or examples"],
+  ["2-3 वेबसाइट या उदाहरण", "2-3 ऐप या उदाहरण"],
+  ["2-3 websites ya examples", "2-3 apps ya examples"],
+  ["2-3 വെബ്സൈറ്റുകളോ ഉദാഹരണങ്ങളോ", "2-3 ആപ്പുകളോ ഉദാഹരണങ്ങളോ"],
+  ["2-3 இணையதளங்கள் அல்லது உதாரணங்களை", "2-3 செயலிகள் அல்லது உதாரணங்களை"],
+];
+
+export function forProduct(text: string, points: BriefPoint[]): string {
+  return wantsOnlyApp(points) ? appPhrases.reduce((result, [site, app]) => result.split(site).join(app), text) : text;
+}
+
+const budgetWord = /^(?:budget|बजट|ബജറ്റ്|பட்ஜெட்)\s*(?:is|hai|है|:|-)?\s*/i;
+
+/** "ബജറ്റ് 40000 രൂപ" under the heading Budget reads "Budget: Budget 40000 rupees"; drop the repeated word. */
+export function withoutBudgetWord(text: string): string {
+  const rest = text.replace(budgetWord, "");
+  return rest && /[0-9०-९൦-൯௦-௯]/.test(rest) ? rest : text;
+}
+
+/** The client's own words said back to them: "my shop" becomes "your shop", so it doesn't read as if it were ours. */
+const backToYou: [RegExp, string][] = [
+  [/(^|\s)मेरी(?=\s|$)/g, "$1आपकी"], [/(^|\s)मेरा(?=\s|$)/g, "$1आपका"], [/(^|\s)मेरे(?=\s|$)/g, "$1आपके"], [/(^|\s)मुझे(?=\s|$)/g, "$1आपको"],
+  [/\bmeri\b/gi, "aapki"], [/\bmera\b/gi, "aapka"], [/\bmere\b/gi, "aapke"], [/\bmujhe\b/gi, "aapko"],
+  [/എന്റെ/g, "നിങ്ങളുടെ"], [/എനിക്ക്/g, "നിങ്ങൾക്ക്"],
+  [/(^|\s)என்(?=\s)/g, "$1உங்கள்"], [/எனது/g, "உங்கள்"], [/எனக்கு/g, "உங்களுக்கு"],
+];
+
+export function saidBackToClient(text: string): string {
+  return backToYou.reduce((result, [from, to]) => result.replace(from, to), text);
+}

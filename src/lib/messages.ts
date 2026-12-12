@@ -1,6 +1,6 @@
 import { decisionChecklist } from "./rules";
 import type { BriefPoint, ClientQuestion, PointCategory } from "./types";
-import { formatDateIn, languageName, localQuestion, needsEnglish, wording, type ClientLanguage } from "./language";
+import { forProduct, formatDateIn, languageName, localQuestion, needsEnglish, saidBackToClient, withoutBudgetWord, wording, type ClientLanguage } from "./language";
 
 /** The brief is grouped the way a client reads a quote. */
 export const briefSections: { title: string; categories: PointCategory[] }[] = [
@@ -66,18 +66,20 @@ export function textsToShowInEnglish(points: BriefPoint[], requestText: string, 
   return [...new Set(texts)];
 }
 
+const budgetless = (point: BriefPoint, text: string) => point.category === "budget" ? withoutBudgetWord(text) : text;
+
 export function valueIn(point: BriefPoint, view?: BriefView): BriefValue {
   if (!view || (view.language === "en" && view.clientLanguage === "en")) return { text: valueOf(point) };
   if (view.language !== "en") {
     const words = point.source === "client reply" ? point.editedValue || point.quotedSpan
       : point.source === "request" ? point.quotedSpan || point.editedValue || point.point
         : point.editedValue || point.point;
-    return { text: capitalise(tidy(words)) };
+    return { text: capitalise(budgetless(point, tidy(words))) };
   }
   const base = tidy(point.editedValue || point.point);
-  if (!needsEnglish(base)) return { text: capitalise(base) };
+  if (!needsEnglish(base)) return { text: capitalise(budgetless(point, base)) };
   const translated = view.translations?.[base];
-  return translated ? { text: capitalise(tidy(translated)), original: base } : { text: base, untranslated: true };
+  return translated ? { text: capitalise(budgetless(point, tidy(translated))), original: base } : { text: base, untranslated: true };
 }
 
 /** Texts the English copy of a brief still needs translated. */
@@ -121,7 +123,7 @@ function localQuestionsMessage(points: BriefPoint[], questions: ClientQuestion[]
       values: points
         .filter((point) => point.category === item.category && point.label === "Confirmed")
         // What the client actually wrote rather than the English summary; a listed answer as a tidy list.
-        .map((point) => valueIn(point, { language, clientLanguage: language }).text),
+        .map((point) => saidBackToClient(valueIn(point, { language, clientLanguage: language }).text)),
     }))
     .filter((item) => item.values.length)
     .map((item) => `${item.title}: ${item.values.join(", ")}`);
@@ -136,6 +138,10 @@ function localQuestionsMessage(points: BriefPoint[], questions: ClientQuestion[]
 }
 
 export function questionsMessage(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email", language: ClientLanguage = "en"): string {
+  return forProduct(questionsMessageFor(points, questions, format, language), points);
+}
+
+function questionsMessageFor(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email", language: ClientLanguage): string {
   if (language !== "en") return localQuestionsMessage(points, questions, format, language);
   const known = understoodSoFar(points);
   if (format === "whatsapp") {
@@ -171,6 +177,10 @@ export function questionsMessage(points: BriefPoint[], questions: ClientQuestion
 type BriefFormat = "text" | "email" | "whatsapp" | "markdown";
 
 export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", format: BriefFormat, date = new Date(), view?: BriefView): string {
+  return forProduct(briefMessageFor(points, kind, format, date, view), points);
+}
+
+function briefMessageFor(points: BriefPoint[], kind: "draft" | "agreed", format: BriefFormat, date: Date, view?: BriefView): string {
   if (kind === "agreed" && view && view.language !== "en") return localBriefMessage(points, format, date, view);
   const bold = (text: string) => format === "markdown" ? `**${text}**` : format === "whatsapp" ? `*${text}*` : text;
   const heading = (text: string, level: 1 | 2) => format === "markdown" ? `${"#".repeat(level)} ${text}` : bold(text);

@@ -26,7 +26,7 @@ import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
 import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
-import { clientLanguages, detectLanguage, formatDateIn, isClientLanguage, languageName, needsEnglish, wording, type ClientLanguage } from "@/lib/language";
+import { clientLanguages, detectLanguage, forProduct, formatDateIn, isClientLanguage, languageName, needsEnglish, wording, type ClientLanguage } from "@/lib/language";
 import { briefMessage, briefSections, entriesFor, formatDate, hasDecision, questionsMessage, textsToShowInEnglish, textsToTranslate, titleOf, translationKey, valueIn, valuesFor, type BriefView } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointCategory, PointLabel } from "@/lib/types";
 
@@ -542,7 +542,7 @@ export default function Home() {
   }
 
 
-  const titleFor = (point: BriefPoint) => decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point;
+  const titleFor = (point: BriefPoint) => forProduct(decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point, points);
   const openPoints = points.filter((point) => point.label === "Unclear" || point.label === "Missing");
   const confirmedPoints = points.filter((point) => point.label === "Confirmed");
   const deliverablePoints = confirmedPoints.filter((point) => point.category === "deliverable" || point.category === "feature");
@@ -842,7 +842,7 @@ export default function Home() {
         <section className="card no-print">
           <div className="card-head"><h2>Questions to send</h2><span className="count">{questions.length}</span></div>
           {questions.length ? <ol className="questions">
-            {questions.map((question) => <li key={question.id}><strong>{question.prompt}</strong><span>{question.whyWeAsk}</span></li>)}
+            {questions.map((question) => <li key={question.id}><strong>{forProduct(question.prompt, points)}</strong><span>{forProduct(question.whyWeAsk, points)}</span></li>)}
           </ol> : <p className="all-clear"><CheckCircle2 size={17} aria-hidden="true" /> No open questions. Everything has an answer.</p>}
           {clientLanguage !== "en" && questions.length > 0 && <div className="message-language">
             <span id="message-language-label">Send the questions in</span>
@@ -868,7 +868,7 @@ export default function Home() {
               const open = points.find((candidate) => candidate.category === item.category && (candidate.label === "Missing" || candidate.label === "Unclear"));
               // One input per resolved point; the first keeps the same key in both cases so typing keeps focus.
               return <div className="brief-row" key={item.category}>
-                <label htmlFor={`brief-${item.category}`}>{item.title}</label>
+                <label htmlFor={`brief-${item.category}`}>{forProduct(item.title, points)}</label>
                 <div className="brief-values">
                   {(resolved.length ? resolved : [null]).map((point, index) => <input
                     key={`field-${item.category}-${index}`}
@@ -920,7 +920,7 @@ export default function Home() {
             {(() => {
               const local = briefLanguage !== "en" ? wording[briefLanguage] : null;
               const doc = local?.doc;
-              const titleIn = (category: PointCategory) => local?.titles[category] ?? titleOf(category);
+              const titleIn = (category: PointCategory) => forProduct(local?.titles[category] ?? titleOf(category), points);
               return <div className="signoff-document print-only" lang={briefLanguage === "hinglish" ? "hi-Latn" : briefLanguage}>
                 <div className="document-brand">BriefReady <span>{doc?.title ?? "Project brief"}</span></div>
                 <h3>{doc?.title ?? "Project brief"}</h3>

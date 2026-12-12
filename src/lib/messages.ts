@@ -100,8 +100,8 @@ function localQuestionsMessage(points: BriefPoint[], questions: ClientQuestion[]
       title: words.titles[item.category] ?? item.title,
       values: points
         .filter((point) => point.category === item.category && point.label === "Confirmed")
-        // Show what the client actually wrote rather than the English summary.
-        .map((point) => (point.quotedSpan || point.editedValue || point.point).trim().replace(/[.!?।]+$/, "")),
+        // What the client actually wrote rather than the English summary; a listed answer as a tidy list.
+        .map((point) => valueIn(point, { language, clientLanguage: language }).text),
     }))
     .filter((item) => item.values.length)
     .map((item) => `${item.title}: ${item.values.join(", ")}`);

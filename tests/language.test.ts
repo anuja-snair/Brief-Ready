@@ -176,3 +176,20 @@ describe("asking which language the website should be in", () => {
     expect(find(misnumbered, "language")).toMatchObject({ label: "Confirmed", quotedSpan: "English and Malayalam" });
   });
 });
+
+describe("the Hindi test the team ran", () => {
+  it("shows a listed answer as a tidy list in the questions message", () => {
+    const { points, questions } = rulesOnlyAnalysis(requests.hi);
+    const order = questions.map((question) => points.find((point) => point.id === question.pointId)!.category);
+    const pagesAt = order.indexOf("scope") + 1;
+    const updated = mergeClientReply(points, `${pagesAt}. मुझे ये पेज चाहिए:\n- होम\n- मेनू\n- ऑर्डर\n- संपर्क`, order);
+    const message = questionsMessage(updated, [], "whatsapp", "hi");
+    expect(message).toContain("पेज या स्क्रीन: होम, मेनू, ऑर्डर, संपर्क");
+    expect(message).not.toContain("- होम");
+  });
+
+  it("accepts a design answer that names colours in Hindi", async () => {
+    const { hasConcreteDetail } = await import("../src/lib/reply-merge");
+    expect(hasConcreteDetail("style", "हमें सफ़ेद और भूरे रंग पसंद हैं, जैसे Theobroma की वेबसाइट")).toBe(true);
+  });
+});

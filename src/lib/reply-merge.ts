@@ -170,7 +170,9 @@ function plainMatch(category: PointCategory, text: string): boolean {
  */
 export function hasConcreteDetail(category: PointCategory, quote: string): boolean {
   if (category === "style") {
-    return /\b(?:cream|brown|beige|white|black|blue|navy|green|red|pink|pastel|gold|orange|purple|grey|gray|yellow|maroon|teal|colou?rs?|palette|shades?|fonts?|typeface|logo|brand|theme)\b|https?:\/\/|www\.|\b[A-Z][\w-]+\.(?:com|in|co)\b/i.test(quote);
+    return /\b(?:cream|brown|beige|white|black|blue|navy|green|red|pink|pastel|gold|orange|purple|grey|gray|yellow|maroon|teal|colou?rs?|palette|shades?|fonts?|typeface|logo|brand|theme)\b|https?:\/\/|www\.|\b[A-Z][\w-]+\.(?:com|in|co)\b/i.test(quote)
+      // Colours and "colour", "logo", "like … website" in Hindi, Malayalam and Tamil.
+      || /रंग|सफ़ेद|सफेद|भूरा|भूरे|काला|नीला|हरा|लाल|गुलाबी|क्रीम|लोगो|जैसे .{1,40}वेबसाइट|നിറ|വെള്ള|തവിട്ട്|കറുപ്പ്|നീല|പച്ച|ചുവപ്പ്|പിങ്ക്|ലോഗോ|போல|நிறம்|வெள்ளை|பழுப்பு|கருப்பு|நீலம்|பச்சை|சிவப்பு|லோகோ/.test(quote);
   }
   if (category === "deadline") return Boolean(chrono.parseDate(quote, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(quote);
   if (category === "budget") return /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)?\b/i.test(quote);

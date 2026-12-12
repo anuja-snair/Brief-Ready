@@ -209,9 +209,10 @@ export default function Home() {
     try { window.localStorage.setItem(guestKey, "1"); } catch { /* fine */ }
   }
   /** Back to the sign-in page, from "Sign in" in the header, "Sign out" or "Switch account". */
-  function openSignIn(choosing = false) {
+  function openSignIn(choosing = false, leaving = "") {
     setGuestChosen(false);
-    setChoosingAccount(choosing && knownAccounts.length > 0);
+    setLeavingEmail(leaving.toLowerCase());
+    setChoosingAccount(choosing && knownAccounts.some((account) => account.email.toLowerCase() !== leaving.toLowerCase()));
     setAuthMessage("");
     try { window.localStorage.removeItem(guestKey); } catch { /* fine */ }
   }
@@ -219,6 +220,9 @@ export default function Home() {
   // Accounts used on this device, offered by "Switch account".
   const [knownAccounts, setKnownAccounts] = useState<KnownAccount[]>([]);
   const [choosingAccount, setChoosingAccount] = useState(false);
+  // The account being switched away from is not offered again.
+  const [leavingEmail, setLeavingEmail] = useState("");
+  const otherAccounts = knownAccounts.filter((account) => account.email.toLowerCase() !== leavingEmail);
   useEffect(() => { setKnownAccounts(loadKnownAccounts()); }, []);
   const signedInUser = store.user;
   useEffect(() => {
@@ -245,7 +249,7 @@ export default function Home() {
     const next = forgetAccount(knownAccounts, email);
     setKnownAccounts(next);
     saveKnownAccounts(next);
-    if (!next.length) setChoosingAccount(false);
+    if (!next.some((account) => account.email.toLowerCase() !== leavingEmail)) setChoosingAccount(false);
   }
 
   // Email and password, as well as Google.
@@ -279,8 +283,9 @@ export default function Home() {
 
   async function switchAccount() {
     accountMenu.current?.removeAttribute("open");
+    const leaving = store.user?.email ?? "";
     const done = await store.signOut();
-    if (done) openSignIn(true);
+    if (done) openSignIn(true, leaving);
     else setConfirmSignOut(true);
   }
 
@@ -801,9 +806,9 @@ export default function Home() {
 
           {choosingAccount ? <section className="auth-card" aria-labelledby="auth-title">
             <h2 id="auth-title">Choose an account</h2>
-            <p className="fine">Accounts used on this device.</p>
+            <p className="fine">Other accounts used on this device.</p>
             <ul className="account-choices">
-              {knownAccounts.map((account) => <li key={account.email}>
+              {otherAccounts.map((account) => <li key={account.email}>
                 <button className="account-choice" onClick={() => chooseAccount(account)}>
                   <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
                   <span className="account-choice-text"><strong>{account.name}</strong><span>{account.email}</span></span>

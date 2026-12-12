@@ -235,6 +235,14 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .message-preview summary { cursor: pointer; color: var(--action); font-weight: 700; }
 .message-preview pre { margin: 8px 0 0; padding: 14px; white-space: pre-wrap; font-family: inherit; font-weight: 400; font-size: 15px; line-height: 1.6; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-field); }
 
+.switch { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--ink); cursor: pointer; }
+.switch input { width: 18px; height: 18px; accent-color: var(--ink); }
+.translation { margin-top: var(--s2); background: var(--paper); }
+.translation-label { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.translation p { font-size: 17px; line-height: 1.6; }
+.in-english { display: block; margin-top: 4px; font-size: 14px; color: var(--ink-soft); }
+.in-english::before { content: "↳ "; color: var(--muted); }
+
 /* ---- Version history ---- */
 .compare { margin-top: var(--s4); }
 .compare h2 { font-size: 20px; }

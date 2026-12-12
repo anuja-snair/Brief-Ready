@@ -45,6 +45,26 @@ export interface BriefValue {
 }
 
 const tidy = (text: string) => text.trim().replace(/[.!?।]+$/, "");
+/** Translations are stored under the client's text without trailing punctuation. */
+export const translationKey = tidy;
+
+/** Website language is only part of a brief when it was asked about (see websiteLanguagePoint). */
+export function hasDecision(points: BriefPoint[], category: PointCategory): boolean {
+  return category !== "language" || points.some((point) => point.category === "language");
+}
+
+/**
+ * Everything of the client's that the user may need in English to understand it:
+ * each sentence of the request, each quote and each answer, when not already English.
+ */
+export function textsToShowInEnglish(points: BriefPoint[], requestText: string, translations: Record<string, string> = {}): string[] {
+  const sentences = requestText.match(/[^.!?।\n]+[.!?।]*/g)?.map((sentence) => sentence.trim()) ?? [];
+  const texts = [...sentences, ...points.flatMap((point) => [point.quotedSpan, point.editedValue])]
+    .filter((text): text is string => Boolean(text && text.trim()))
+    .map(tidy)
+    .filter((text) => text.length <= 1000 && needsEnglish(text) && !translations[text]);
+  return [...new Set(texts)];
+}
 
 export function valueIn(point: BriefPoint, view?: BriefView): BriefValue {
   if (!view || (view.language === "en" && view.clientLanguage === "en")) return { text: valueOf(point) };
@@ -159,7 +179,7 @@ export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", for
 
   if (kind === "draft") {
     const agreed = decisionChecklist.filter((item) => valuesFor(points, item.category, false).length);
-    const open = decisionChecklist.filter((item) => !valuesFor(points, item.category).length);
+    const open = decisionChecklist.filter((item) => hasDecision(points, item.category) && !valuesFor(points, item.category).length);
     const body = [
       heading("Project brief (draft)", 1),
       `Date: ${formatDate(date)}`,
@@ -177,7 +197,7 @@ export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", for
   }
 
   const sections = briefSections.flatMap((section) => {
-    const rows = section.categories.map((category) => {
+    const rows = section.categories.filter((category) => hasDecision(points, category)).map((category) => {
       const values = valuesFor(points, category, true, view);
       return `${bullet} ${bold(titleOf(category))}: ${values.length ? values.join(", ") : "To be confirmed"}`;
     });
@@ -211,7 +231,7 @@ function localBriefMessage(points: BriefPoint[], format: BriefFormat, date: Date
   const title = (category: PointCategory) => words.titles[category] ?? titleOf(category);
   const sections = briefSections.flatMap((section) => [
     heading(doc.sections[section.title as keyof typeof doc.sections] ?? section.title, 2),
-    ...section.categories.map((category) => {
+    ...section.categories.filter((category) => hasDecision(points, category)).map((category) => {
       const values = valuesFor(points, category, true, view);
       return `${bullet} ${bold(title(category))}: ${values.length ? values.join(", ") : doc.toBeConfirmed}`;
     }),

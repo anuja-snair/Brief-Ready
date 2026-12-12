@@ -193,3 +193,23 @@ describe("the Hindi test the team ran", () => {
     expect(hasConcreteDetail("style", "हमें सफ़ेद और भूरे रंग पसंद हैं, जैसे Theobroma की वेबसाइट")).toBe(true);
   });
 });
+
+describe("English beside the client's words, for users who don't read their language", () => {
+  it("asks for English for each request sentence, quote and answer, but never for English text", async () => {
+    const { textsToShowInEnglish } = await import("../src/lib/messages");
+    const { points } = rulesOnlyAnalysis(requests.ta);
+    const texts = textsToShowInEnglish(points, requests.ta);
+    expect(texts).toContain("வணக்கம், என் பேக்கரிக்கு ஒரு இணையதளம் வேண்டும்");
+    expect(texts).toContain("சீக்கிரம்");
+    expect(texts.every((text) => !/^[\x00-\x7F]*$/.test(text))).toBe(true);
+    expect(textsToShowInEnglish(points, requests.ta, Object.fromEntries(texts.map((text) => [text, "x"])))).toEqual([]);
+    expect(textsToShowInEnglish(rulesOnlyAnalysis("Build a website for my bakery.").points, "Build a website for my bakery.")).toEqual([]);
+  });
+
+  it("leaves Website language out of an English client's brief, where it was never asked", async () => {
+    const { briefMessage } = await import("../src/lib/messages");
+    const english = rulesOnlyAnalysis("Build a website for my bakery.").points;
+    expect(briefMessage(english, "draft", "text")).not.toContain("Website language");
+    expect(briefMessage(rulesOnlyAnalysis(requests.ta).points, "draft", "text")).toContain("Website language");
+  });
+});

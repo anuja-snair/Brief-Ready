@@ -26,8 +26,8 @@ import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
 import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
-import { clientLanguages, detectLanguage, formatDateIn, isClientLanguage, languageName, wording, type ClientLanguage } from "@/lib/language";
-import { briefMessage, briefSections, entriesFor, formatDate, questionsMessage, textsToTranslate, titleOf, valueIn, valuesFor, type BriefView } from "@/lib/messages";
+import { clientLanguages, detectLanguage, formatDateIn, isClientLanguage, languageName, needsEnglish, wording, type ClientLanguage } from "@/lib/language";
+import { briefMessage, briefSections, entriesFor, formatDate, hasDecision, questionsMessage, textsToShowInEnglish, textsToTranslate, titleOf, translationKey, valueIn, valuesFor, type BriefView } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointCategory, PointLabel } from "@/lib/types";
 
 const openKey = "briefready-open-v1";
@@ -88,6 +88,8 @@ export default function Home() {
   const [translationNote, setTranslationNote] = useState("");
   const [translationRetry, setTranslationRetry] = useState(0);
   const translationTried = useRef(new Set<string>());
+  // English lines beside the client's words, for users who don't read the client's language.
+  const [showEnglish, setShowEnglish] = useState(true);
   const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
   const [helperAnswer, setHelperAnswer] = useState("");
@@ -410,8 +412,12 @@ export default function Home() {
     return briefMessage(points, kind, format, new Date(), kind === "agreed" ? briefView : undefined);
   }
 
-  // The English copy of a brief from a client who wrote in another language needs their words translated.
-  const pendingTranslations = signoffReady ? textsToTranslate(points, briefView).filter((text) => !translationTried.current.has(text)) : [];
+  // English for the client's words: shown beside them in the app, and used for the English copy of the brief.
+  const translationsWanted = [...new Set([
+    ...(signoffReady ? textsToTranslate(points, briefView) : []),
+    ...(showEnglish && clientLanguage !== "en" && result ? textsToShowInEnglish(points, requestText, result.translations) : []),
+  ])];
+  const pendingTranslations = translationsWanted.filter((text) => !translationTried.current.has(text)).slice(0, 30);
   const pendingKey = pendingTranslations.join("\u0000");
   useEffect(() => {
     if (!pendingTranslations.length || translating) return;
@@ -440,8 +446,18 @@ export default function Home() {
   }, [pendingKey, translationRetry]);
   // The English brief is only offered fully in English: while anything is untranslated, it is held back.
   const englishIncomplete = signoffReady && briefLanguage === "en" && textsToTranslate(points, briefView).length > 0;
+  /** The English for some of the client's words, if it is wanted and available. */
+  function englishFor(text: string): string | undefined {
+    if (!showEnglish || clientLanguage === "en" || !text || !needsEnglish(text)) return undefined;
+    return result?.translations?.[translationKey(text)];
+  }
+  function EnglishLine({ text, label = "In English" }: { text: string; label?: string }) {
+    if (!showEnglish || clientLanguage === "en" || !text || !needsEnglish(text)) return null;
+    const english = englishFor(text);
+    return <span className="in-english">{label}: {english ?? (translating ? "translating…" : "not translated yet")}</span>;
+  }
   function retryTranslation() {
-    textsToTranslate(points, briefView).forEach((text) => translationTried.current.delete(text));
+    translationsWanted.forEach((text) => translationTried.current.delete(text));
     setTranslationNote("");
     setTranslationRetry((count) => count + 1);
   }
@@ -610,6 +626,8 @@ export default function Home() {
         </select>
       </div>
       {point.quotedSpan && <button className="quote" onClick={() => showQuote(point)}>“{point.quotedSpan}” <span>{point.source === "client reply" ? "from their reply" : "show in request"}</span></button>}
+      {point.quotedSpan && <EnglishLine text={point.quotedSpan} />}
+      {!open && point.editedValue && translationKey(point.editedValue) !== translationKey(point.quotedSpan) && <EnglishLine text={point.editedValue} label="Value in English" />}
       {(open || point.label === "Assumed") && <p className="item-note">{point.rationale || "Not mentioned in the request."}</p>}
       {open && <div className="item-actions">
         <div className="chips">
@@ -783,8 +801,15 @@ export default function Home() {
           }}>
             {clientLanguages.map((code) => <option key={code} value={code}>{languageName[code]}</option>)}
           </select>
-          {clientLanguage !== "en" && <span>The brief is in English. Quotes keep the client&apos;s own words, and you can send the questions in {languageName[clientLanguage]}.</span>}
+          {clientLanguage !== "en" && <span>BriefReady stays in English for you. The client&apos;s own words are kept as proof, with an English translation beside them, and you can send the questions in {languageName[clientLanguage]} or English.</span>}
+          {clientLanguage !== "en" && <label className="switch"><input type="checkbox" checked={showEnglish} onChange={(event) => setShowEnglish(event.target.checked)} /> Show English translations</label>}
         </p>
+        {clientLanguage !== "en" && showEnglish && <div className="paper translation" aria-label="The client's message in English">
+          <span className="translation-label">The client&apos;s message in English (AI translation)</span>
+          <p>{(requestText.match(/[^.!?।\n]+[.!?।]*/g) ?? []).map((sentence) => englishFor(sentence.trim()) ?? null).some((item) => item === null)
+            ? (translating ? "Translating…" : <>Translation isn&apos;t available right now. <button className="link" onClick={retryTranslation}>Try again</button></>)
+            : (requestText.match(/[^.!?।\n]+[.!?।]*/g) ?? []).map((sentence) => englishFor(sentence.trim()) ?? "").map((text) => /[.!?]$/.test(text) ? text : `${text}.`).join(" ")}</p>
+        </div>}
 
         {openPoints.length > 0 && <section className="block">
           <h2>Needs an answer <span className="count">{openPoints.length}</span></h2>
@@ -839,7 +864,7 @@ export default function Home() {
         <section className="card no-print">
           <div className="card-head"><h2>Draft brief</h2><span className="tag">Draft</span></div>
           <div className="brief">
-            {decisionChecklist.map((item) => {
+            {decisionChecklist.filter((item) => hasDecision(points, item.category)).map((item) => {
               const resolved = resolvedFor(item.category);
               const open = points.find((candidate) => candidate.category === item.category && (candidate.label === "Missing" || candidate.label === "Unclear"));
               // One input per resolved point; the first keeps the same key in both cases so typing keeps focus.
@@ -856,6 +881,7 @@ export default function Home() {
                       ? updatePoint(point.id, { editedValue: event.target.value })
                       : open && event.target.value && acceptAssumption(open, event.target.value, "Entered by the user.")}
                   />)}
+                  {resolved.map((point) => <EnglishLine key={`en-${point.id}`} text={point.editedValue} />)}
                 </div>
               </div>;
             })}
@@ -904,7 +930,7 @@ export default function Home() {
                 <p className="document-date">{doc ? `${doc.date}: ${formatDateIn(briefLanguage)}` : `Version date: ${formatDate()}`}</p>
                 {briefSections.map((section) => <section key={section.title} className="document-section">
                   <h4>{doc?.sections[section.title as keyof typeof doc.sections] ?? section.title}</h4>
-                  <dl>{section.categories.map((category) => {
+                  <dl>{section.categories.filter((category) => hasDecision(points, category)).map((category) => {
                     const entries = entriesFor(points, category, true, briefView);
                     // In English, show the client's words only where they add something beyond the value itself.
                     const quotes = local || clientLanguage !== "en" ? [] : points.filter((point) => point.category === category && point.label === "Confirmed" && point.quotedSpan && point.quotedSpan.toLowerCase().replace(/[.\s]+$/, "") !== (point.editedValue || "").toLowerCase().replace(/[.\s]+$/, ""));

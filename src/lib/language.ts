@@ -85,7 +85,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "प्रोजेक्ट का उद्देश्य", deliverable: "क्या देना है", scope: "पेज या स्क्रीन", feature: "मुख्य फीचर",
       style: "डिज़ाइन", content: "कंटेंट कौन देगा", deadline: "डेडलाइन", budget: "बजट", platform: "प्लेटफ़ॉर्म",
-      integration: "पेमेंट और इंटीग्रेशन", domain: "डोमेन और होस्टिंग", acceptance: "काम पूरा कब माना जाएगा",
+      integration: "पेमेंट और इंटीग्रेशन", domain: "डोमेन और होस्टिंग", acceptance: "काम पूरा कब माना जाएगा", language: "वेबसाइट की भाषा",
     },
     questions: {
       goal: "इस प्रोजेक्ट से आप सबसे ज़्यादा क्या हासिल करना चाहते हैं?",
@@ -100,6 +100,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
       integration: "क्या ऑनलाइन पेमेंट या कोई और इंटीग्रेशन चाहिए?",
       domain: "डोमेन और होस्टिंग कौन संभालेगा?",
       acceptance: "किस बात से आप मानेंगे कि काम पूरा हो गया?",
+      language: "वेबसाइट किस भाषा में होनी चाहिए: अंग्रेज़ी, हिंदी या दोनों?",
     },
     budgetCurrency: "यह किस करेंसी में है, और इसमें क्या-क्या शामिल है?",
     mentioned: (quote) => `आपने लिखा “${quote}”।`,
@@ -124,7 +125,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "Project ka goal", deliverable: "Kya deliver karna hai", scope: "Pages ya screens", feature: "Main features",
       style: "Design ka look", content: "Content kaun dega", deadline: "Deadline", budget: "Budget", platform: "Platform",
-      integration: "Payment aur integrations", domain: "Domain aur hosting", acceptance: "Kaam complete kab maana jayega",
+      integration: "Payment aur integrations", domain: "Domain aur hosting", acceptance: "Kaam complete kab maana jayega", language: "Website ki language",
     },
     questions: {
       goal: "Is project se aap sabse zyada kya chahte hain?",
@@ -139,6 +140,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
       integration: "Kya online payment ya koi aur integration chahiye?",
       domain: "Domain aur hosting kaun handle karega?",
       acceptance: "Kis baat se aap maanenge ki kaam complete ho gaya?",
+      language: "Website kis language mein honi chahiye: English, Hindi ya dono?",
     },
     budgetCurrency: "Yeh kis currency mein hai, aur isme kya-kya include hai?",
     mentioned: (quote) => `Aapne likha “${quote}”.`,
@@ -163,7 +165,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "പ്രോജക്റ്റിന്റെ ലക്ഷ്യം", deliverable: "നൽകേണ്ടത്", scope: "പേജുകൾ / സ്ക്രീനുകൾ", feature: "പ്രധാന ഫീച്ചറുകൾ",
       style: "ഡിസൈൻ", content: "കണ്ടന്റ് ആര് നൽകും", deadline: "ഡെഡ്‌ലൈൻ", budget: "ബജറ്റ്", platform: "പ്ലാറ്റ്‌ഫോം",
-      integration: "പേയ്‌മെന്റും ഇന്റഗ്രേഷനുകളും", domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും", acceptance: "ജോലി പൂർത്തിയായി എന്ന് എപ്പോൾ കണക്കാക്കും",
+      integration: "പേയ്‌മെന്റും ഇന്റഗ്രേഷനുകളും", domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും", acceptance: "ജോലി പൂർത്തിയായി എന്ന് എപ്പോൾ കണക്കാക്കും", language: "വെബ്സൈറ്റിന്റെ ഭാഷ",
     },
     questions: {
       goal: "ഈ പ്രോജക്റ്റിലൂടെ പ്രധാനമായും എന്താണ് നേടാൻ ആഗ്രഹിക്കുന്നത്?",
@@ -178,6 +180,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
       integration: "ഓൺലൈൻ പേയ്‌മെന്റോ മറ്റ് ഇന്റഗ്രേഷനുകളോ വേണോ?",
       domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും ആര് കൈകാര്യം ചെയ്യും?",
       acceptance: "എന്ത് കണ്ടാലാണ് ജോലി പൂർത്തിയായി എന്ന് നിങ്ങൾ കണക്കാക്കുക?",
+      language: "വെബ്സൈറ്റ് ഏത് ഭാഷയിലായിരിക്കണം: ഇംഗ്ലീഷ്, മലയാളം, അതോ രണ്ടും?",
     },
     budgetCurrency: "ഇത് ഏത് കറൻസിയിലാണ്, അതിൽ എന്തൊക്കെ ഉൾപ്പെടുന്നു?",
     mentioned: (quote) => `നിങ്ങൾ എഴുതിയത് “${quote}” എന്നാണ്.`,
@@ -202,7 +205,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "திட்டத்தின் நோக்கம்", deliverable: "வழங்க வேண்டியவை", scope: "பக்கங்கள் / திரைகள்", feature: "முக்கிய அம்சங்கள்",
       style: "வடிவமைப்பு", content: "உள்ளடக்கத்தை யார் தருவார்கள்", deadline: "காலக்கெடு", budget: "பட்ஜெட்", platform: "தளம்",
-      integration: "பணம் செலுத்துதல் மற்றும் இணைப்புகள்", domain: "டொமைன் மற்றும் ஹோஸ்டிங்", acceptance: "வேலை முடிந்ததாக எப்போது கருதப்படும்",
+      integration: "பணம் செலுத்துதல் மற்றும் இணைப்புகள்", domain: "டொமைன் மற்றும் ஹோஸ்டிங்", acceptance: "வேலை முடிந்ததாக எப்போது கருதப்படும்", language: "இணையதளத்தின் மொழி",
     },
     questions: {
       goal: "இந்தத் திட்டத்தின் மூலம் முக்கியமாக என்ன அடைய விரும்புகிறீர்கள்?",
@@ -217,6 +220,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
       integration: "ஆன்லைன் பணம் செலுத்துதல் அல்லது வேறு இணைப்புகள் தேவையா?",
       domain: "டொமைன் மற்றும் ஹோஸ்டிங்கை யார் கவனிப்பார்கள்?",
       acceptance: "எதைப் பார்த்தால் வேலை முடிந்ததாக நீங்கள் கருதுவீர்கள்?",
+      language: "இணையதளம் எந்த மொழியில் இருக்க வேண்டும்: ஆங்கிலம், தமிழ், அல்லது இரண்டும்?",
     },
     budgetCurrency: "இது எந்த நாணயத்தில், அதில் என்னென்ன அடங்கும்?",
     mentioned: (quote) => `நீங்கள் “${quote}” என்று குறிப்பிட்டீர்கள்.`,

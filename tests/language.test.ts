@@ -146,3 +146,33 @@ describe("the agreed brief in the client's language or in English", () => {
     expect(text).toContain("translated from Malayalam by AI");
   });
 });
+
+describe("asking which language the website should be in", () => {
+  it("asks a client who writes in an Indian language, but not an English request that says nothing", async () => {
+    const { websiteLanguagePoint } = await import("../src/lib/rules");
+    expect(websiteLanguagePoint("Build a website for my bakery.")).toBeNull();
+    expect(websiteLanguagePoint(requests.ml)).toMatchObject({ category: "language", label: "Missing" });
+    expect(websiteLanguagePoint(requests.hinglish)).toMatchObject({ label: "Missing" });
+  });
+
+  it("confirms a language the request states, with the client's words", async () => {
+    const { websiteLanguagePoint } = await import("../src/lib/rules");
+    expect(websiteLanguagePoint("Build a bakery website in English and Malayalam.")).toMatchObject({ label: "Confirmed", quotedSpan: "in English and Malayalam" });
+    expect(websiteLanguagePoint("വെബ്സൈറ്റ് മലയാളത്തിലും ഇംഗ്ലീഷിലും വേണം")).toMatchObject({ label: "Confirmed", quotedSpan: "മലയാളത്തിലും ഇംഗ്ലീഷിലും" });
+    expect(websiteLanguagePoint("मुझे हिंदी में वेबसाइट चाहिए")).toMatchObject({ label: "Confirmed", quotedSpan: "हिंदी में" });
+  });
+
+  it("puts the question in the client's language and reads the answer", () => {
+    const { points, questions } = rulesOnlyAnalysis(requests.ml);
+    const language = find(points, "language")!;
+    expect(localQuestion(language, "ml")).toBe("വെബ്സൈറ്റ് ഏത് ഭാഷയിലായിരിക്കണം: ഇംഗ്ലീഷ്, മലയാളം, അതോ രണ്ടും?");
+    const order = questions.map((question) => points.find((point) => point.id === question.pointId)!.category);
+    if (order.includes("language")) {
+      const updated = mergeClientReply(points, `${order.indexOf("language") + 1}. ഇംഗ്ലീഷും മലയാളവും`, order);
+      expect(find(updated, "language")).toMatchObject({ label: "Confirmed", quotedSpan: "ഇംഗ്ലീഷും മലയാളവും" });
+    }
+    // Answered out of order, it still lands on the language item.
+    const misnumbered = mergeClientReply(points, "1. English and Malayalam", ["deadline", ...order.filter((category) => category !== "deadline")]);
+    expect(find(misnumbered, "language")).toMatchObject({ label: "Confirmed", quotedSpan: "English and Malayalam" });
+  });
+});

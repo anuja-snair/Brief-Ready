@@ -56,7 +56,7 @@ export function impactFor(category: string): BriefPoint["impact"] {
   if (["scope", "deliverable", "deadline", "budget", "platform"].includes(category)) {
     return "high";
   }
-  if (["feature", "content", "integration", "acceptance", "domain"].includes(category)) {
+  if (["feature", "content", "integration", "acceptance", "domain", "language"].includes(category)) {
     return "medium";
   }
   return "low";

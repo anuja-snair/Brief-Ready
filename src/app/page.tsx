@@ -86,6 +86,7 @@ export default function Home() {
   const [briefChoice, setBriefChoice] = useState<ClientLanguage | null>(null);
   const [translating, setTranslating] = useState(false);
   const [translationNote, setTranslationNote] = useState("");
+  const [translationRetry, setTranslationRetry] = useState(0);
   const translationTried = useRef(new Set<string>());
   const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
@@ -419,18 +420,31 @@ export default function Home() {
     setTranslationNote("");
     fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texts: pendingTranslations, language: clientLanguage }) })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
-      .then((data: { translations?: (string | null)[]; reason?: string }) => {
+      .then((data: { translations?: (string | null)[]; unsure?: boolean[]; reason?: string }) => {
         const found: Record<string, string> = {};
-        pendingTranslations.forEach((text, index) => { const value = data.translations?.[index]; if (value) found[text] = value; });
+        const check: string[] = [];
+        pendingTranslations.forEach((text, index) => {
+          const value = data.translations?.[index];
+          if (!value) return;
+          found[text] = value;
+          if (data.unsure?.[index]) check.push(`“${value}” (from “${text}”)`);
+        });
         if (Object.keys(found).length) setResult((current) => current ? { ...current, translations: { ...current.translations, ...found } } : current);
-        const missed = pendingTranslations.length - Object.keys(found).length;
-        if (missed) setTranslationNote(`${missed} ${missed === 1 ? "item" : "items"} could not be translated${data.reason ? ` (${data.reason})` : ""}, so ${missed === 1 ? "it is" : "they are"} shown in the client's own words.`);
+        if (Object.keys(found).length < pendingTranslations.length) setTranslationNote(data.reason ? `Translation is not available right now (${data.reason}).` : "Some items could not be translated.");
+        else if (check.length) setTranslationNote(`Please check ${check.length === 1 ? "this translation" : "these translations"}: ${check.join("; ")}.`);
       })
-      .catch(() => setTranslationNote("The translation service could not be reached, so the client's own words are shown. Try again later."))
+      .catch(() => setTranslationNote("The translation service could not be reached."))
       .finally(() => setTranslating(false));
-    // pendingKey captures the texts; the rest is read fresh when it changes.
+    // pendingKey and the retry count decide when to ask; the rest is read fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingKey]);
+  }, [pendingKey, translationRetry]);
+  // The English brief is only offered fully in English: while anything is untranslated, it is held back.
+  const englishIncomplete = signoffReady && briefLanguage === "en" && textsToTranslate(points, briefView).length > 0;
+  function retryTranslation() {
+    textsToTranslate(points, briefView).forEach((text) => translationTried.current.delete(text));
+    setTranslationNote("");
+    setTranslationRetry((count) => count + 1);
+  }
 
   async function copyQuestions(format: "email" | "whatsapp") {
     await copyText(questionsMessage(points, questions, format, messageLanguage));
@@ -441,7 +455,7 @@ export default function Home() {
   }
 
   async function exportBrief(format: "markdown" | "email" | "whatsapp") {
-    if (!signoffReady) return;
+    if (!signoffReady || englishIncomplete) return;
     const text = briefText(format);
     if (format === "markdown") {
       const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
@@ -570,7 +584,14 @@ export default function Home() {
   }
 
   function renderItem(point: BriefPoint) {
-    const defaults = defaultSuggestions[point.category];
+    const clientLanguageName = languageName[clientLanguage === "hinglish" ? "hi" : clientLanguage];
+    const defaults = point.category === "language"
+      ? {
+          options: clientLanguage === "en" ? ["English only", "English and Hindi"] : ["English only", `${clientLanguageName} only`, `English and ${clientLanguageName}`],
+          followup: "Who will visit the site, and which language do they read most comfortably?",
+          reason: "Each extra language means translating every page and its content.",
+        }
+      : defaultSuggestions[point.category];
     const open = point.label === "Unclear" || point.label === "Missing";
     return <article className={`item item-${point.label.toLowerCase()}`} key={point.id}>
       <div className="item-head">
@@ -860,14 +881,18 @@ export default function Home() {
           {!signoffReady ? <p className="card-lede no-print">This unlocks when nothing is vague or missing and every suggestion is ticked. Right now: {unresolvedCount} open, {assumptions.filter((point) => !point.verified).length} to tick.</p> : <>
             <p className="card-lede no-print">A dated brief with each stated point&apos;s quote and an approval line for the client.</p>
             {clientLanguage !== "en" && <div className="message-language no-print">
-              <span id="brief-language-label">Brief language</span>
+              <span id="brief-language-label">Download in</span>
               <div className="segmented" role="group" aria-labelledby="brief-language-label">
                 {[clientLanguage, "en" as const].map((code) => <button key={code} className={briefLanguage === code ? "is-on" : ""} aria-pressed={briefLanguage === code} onClick={() => setBriefChoice(code)}>{languageName[code]}</button>)}
               </div>
               <p className="fine">{briefLanguage === "en"
-                ? (translating ? "Translating the client's words into English…" : `The client's ${languageName[clientLanguage]} answers are translated by AI, with their original words kept under each one.`)
-                : `Every item is in the client's own words, so they can check and sign it in ${languageName[clientLanguage]}.`}</p>
-              {translationNote && briefLanguage === "en" && <p className="warning" role="status">{translationNote}</p>}
+                ? (translating ? "Translating the brief into English…" : `The whole brief in English, for clients who prefer it. The client's ${languageName[clientLanguage]} answers are translated by AI.`)
+                : `The whole brief in ${languageName[clientLanguage]}, using the client's own words.`} This applies to the PDF, WhatsApp, email and Markdown.</p>
+              {briefLanguage === "en" && englishIncomplete && !translating && <div className="warning banner-row" role="status">
+                <span>{translationNote || "Some of the client's answers aren't translated yet."} The English brief is only available fully in English, so it is held back until everything is translated. The {languageName[clientLanguage]} version works now.</span>
+                <span className="banner-actions"><button className="button button-small" onClick={retryTranslation}>Try again</button></span>
+              </div>}
+              {briefLanguage === "en" && !englishIncomplete && translationNote && <p className="warning" role="status">{translationNote}</p>}
             </div>}
             {(() => {
               const local = briefLanguage !== "en" ? wording[briefLanguage] : null;
@@ -885,8 +910,6 @@ export default function Home() {
                     const quotes = local || clientLanguage !== "en" ? [] : points.filter((point) => point.category === category && point.label === "Confirmed" && point.quotedSpan && point.quotedSpan.toLowerCase().replace(/[.\s]+$/, "") !== (point.editedValue || "").toLowerCase().replace(/[.\s]+$/, ""));
                     return <div key={category}><dt>{titleIn(category)}</dt><dd>
                       {entries.length ? entries.map((entry) => entry.text).join(", ") : doc?.toBeConfirmed ?? "To be confirmed"}
-                      {entries.filter((entry) => entry.original).map((entry) => <small key={`o-${entry.original}`} lang={clientLanguage}>Client&apos;s words ({languageName[clientLanguage]}): “{entry.original}”</small>)}
-                      {entries.some((entry) => entry.untranslated) && <small>Not translated: shown in the client&apos;s own words.</small>}
                       {quotes.map((point) => <small key={`q-${point.id}`}>From the {point.source === "client reply" ? "client's reply" : "request"}: “{point.quotedSpan}”</small>)}
                     </dd></div>;
                   })}</dl>
@@ -898,10 +921,10 @@ export default function Home() {
               </div>;
             })()}
             <div className="card-actions no-print">
-              <button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} aria-hidden="true" /> Save as PDF</button>
-              <button className="button button-ghost" onClick={() => exportBrief("whatsapp")}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>
-              <button className="button button-ghost" onClick={() => exportBrief("email")}><Copy size={16} aria-hidden="true" /> Copy for email</button>
-              <button className="button button-ghost" onClick={() => exportBrief("markdown")}><FileText size={16} aria-hidden="true" /> Download Markdown</button>
+              <button className="button button-primary" onClick={() => window.print()} disabled={englishIncomplete || translating}><ArrowDownToLine size={16} aria-hidden="true" /> Save as PDF</button>
+              <button className="button button-ghost" onClick={() => exportBrief("whatsapp")} disabled={englishIncomplete || translating}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>
+              <button className="button button-ghost" onClick={() => exportBrief("email")} disabled={englishIncomplete || translating}><Copy size={16} aria-hidden="true" /> Copy for email</button>
+              <button className="button button-ghost" onClick={() => exportBrief("markdown")} disabled={englishIncomplete || translating}><FileText size={16} aria-hidden="true" /> Download Markdown</button>
             </div>
           </>}
         </section>

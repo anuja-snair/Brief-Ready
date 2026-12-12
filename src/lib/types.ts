@@ -14,6 +14,7 @@ export const categories = [
   "integration",
   "domain",
   "acceptance",
+  "language",
   "other",
 ] as const;
 export type PointCategory = (typeof categories)[number];

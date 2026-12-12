@@ -1,5 +1,6 @@
 import * as chrono from "chrono-node";
 import { impactFor, verifyModelPoints } from "./verify";
+import { detectLanguage } from "./language";
 import type {
   AnalysisResult,
   BriefPoint,
@@ -91,6 +92,7 @@ export const decisionChecklist: {
   { category: "integration", title: "Integrations and payments", question: "Are any integrations or payment methods required?" },
   { category: "domain", title: "Domain and hosting", question: "Who will handle the domain and hosting?" },
   { category: "acceptance", title: "Definition of done", question: "What will make you consider the work complete?" },
+  { category: "language", title: "Website language", question: "Which language should the website be in: English, your language, or both?" },
 ];
 
 const categoryMatchers: [PointCategory, RegExp][] = [
@@ -120,6 +122,29 @@ export function detectPii(text: string): string[] {
 
 export function categoryFor(text: string): PointCategory {
   return categoryMatchers.find(([, pattern]) => pattern.test(text))?.[0] ?? "other";
+}
+
+// "website in English and Malayalam", "bilingual", "हिंदी में", "മലയാളത്തിലും", "தமிழில்"
+const languageNames = "english|hindi|malayalam|tamil";
+const statedLanguage = new RegExp([
+  `\\b(?:in|both)\\s+(?:${languageNames})(?:\\s+(?:and|&)\\s+(?:${languageNames}))?\\b`,
+  `\\b(?:${languageNames})\\s+(?:and|&)\\s+(?:${languageNames})\\b`,
+  "\\b(?:bilingual|multilingual|two languages)\\b",
+  "(?:हिंदी|हिन्दी|अंग्रेज़ी|अंग्रेजी)(?:\\s+(?:और|या)\\s+(?:हिंदी|हिन्दी|अंग्रेज़ी|अंग्रेजी))?\\s+में",
+  "(?:ഇംഗ്ലീഷിലും\\s+)?മലയാളത്തിലും(?:\\s+ഇംഗ്ലീഷിലും)?|(?:ഇംഗ്ലീഷിൽ|മലയാളത്തിൽ)",
+  "(?:ஆங்கிலத்திலும்\\s+)?தமிழிலும்(?:\\s+ஆங்கிலத்திலும்)?|(?:ஆங்கிலத்தில்|தமிழில்)",
+].join("|"), "i");
+
+/**
+ * The language the client's website should be in. Stated in the request: Confirmed with
+ * their words. Not stated, by a client writing in an Indian language: Missing, so they are
+ * asked. An English request that says nothing is not asked about.
+ */
+export function websiteLanguagePoint(source: string): ModelPoint | null {
+  const stated = source.match(statedLanguage)?.[0];
+  if (stated) return { point: capitalise(stated), category: "language", label: "Confirmed", quotedSpan: stated, rationale: "" };
+  if (detectLanguage(source) === "en") return null;
+  return { point: "Website language", category: "language", label: "Missing", quotedSpan: "", rationale: "Not mentioned in the request." };
 }
 
 export function rulesOnlyAnalysis(source: string): AnalysisResult {
@@ -200,8 +225,12 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     }
   }
 
+  const languagePoint = websiteLanguagePoint(source);
+  if (languagePoint && !modelPoints.some((point) => point.category === "language")) modelPoints.push(languagePoint);
+
   const represented = new Set(modelPoints.map((point) => point.category));
   for (const decision of decisionChecklist) {
+    if (decision.category === "language") continue;
     if (!represented.has(decision.category)) {
       modelPoints.push({
         point: decision.title,
@@ -265,6 +294,7 @@ const reasons: Record<PointCategory, string> = {
   integration: "Payment setup affects both the cost and how orders work.",
   domain: "So it is clear who owns the domain and pays for renewals.",
   acceptance: "So we both know when the project is finished.",
+  language: "A site in two languages needs every page and its content twice.",
   other: "So nothing is left to guesswork.",
 };
 

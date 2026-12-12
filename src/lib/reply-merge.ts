@@ -36,6 +36,7 @@ const labelWords: [RegExp, PointCategory][] = [
   [/^(platform|devices?)$/i, "platform"],
   [/^(goal|purpose|aim|project goal)$/i, "goal"],
   [/^(definition of done|done|acceptance|acceptance criteria|sign[- ]?off|approval)$/i, "acceptance"],
+  [/^(language|languages|website language|site language)$/i, "language"],
 ];
 
 // Plain sentences must be specific to count. Vague words such as "modern" never confirm anything.
@@ -51,6 +52,7 @@ const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
   feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b/i,
   goal: /\b(?:goal|purpose|aim)\b/i,
   deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b/i,
+  language: /\b(?:english|hindi|malayalam|tamil|bilingual)\b|अंग्रेज़ी|अंग्रेजी|हिंदी|हिन्दी|ഇംഗ്ലീഷ്|മലയാളം|മലയാളത്തിൽ|ஆங்கிலம்|தமிழ்|தமிழில்/i,
 };
 
 const undecided = new RegExp([
@@ -177,7 +179,7 @@ export function hasConcreteDetail(category: PointCategory, quote: string): boole
 }
 
 // Answers specific enough to show which question they belong to, whatever number the client wrote.
-const telltale: PointCategory[] = ["deadline", "budget", "scope", "content", "integration", "domain"];
+const telltale: PointCategory[] = ["deadline", "budget", "scope", "content", "integration", "domain", "language"];
 
 /**
  * Which item a numbered answer belongs to. Normally the question with that number, but

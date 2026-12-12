@@ -4,7 +4,7 @@ import { formatDateIn, languageName, localQuestion, needsEnglish, wording, type 
 
 /** The brief is grouped the way a client reads a quote. */
 export const briefSections: { title: string; categories: PointCategory[] }[] = [
-  { title: "Scope", categories: ["goal", "deliverable", "scope", "feature", "platform"] },
+  { title: "Scope", categories: ["goal", "deliverable", "scope", "feature", "platform", "language"] },
   { title: "Design and content", categories: ["style", "content"] },
   { title: "Timeline and budget", categories: ["deadline", "budget"] },
   { title: "Technical", categories: ["integration", "domain"] },

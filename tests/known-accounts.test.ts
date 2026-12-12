@@ -20,3 +20,12 @@ describe("accounts remembered for Switch account", () => {
     expect(parseKnownAccounts(JSON.stringify([a, { email: "no-at", name: "x", provider: "google" }, { ...b, password: "x" }]))).toHaveLength(2);
   });
 });
+
+describe("sessions kept for switching", () => {
+  it("reads only well-formed sessions", async () => {
+    const { parseSessions } = await import("../src/lib/known-accounts");
+    expect(parseSessions(JSON.stringify({ u1: { access_token: "a", refresh_token: "r" }, u2: { access_token: "a" }, u3: null }))).toEqual({ u1: { access_token: "a", refresh_token: "r" } });
+    expect(parseSessions("[1]")).toEqual({});
+    expect(parseSessions("oops")).toEqual({});
+  });
+});

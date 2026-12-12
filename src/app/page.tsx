@@ -188,6 +188,8 @@ export default function Home() {
   const signedInId = store.user?.id ?? null;
   const previousUser = useRef<string | null>(null);
   useEffect(() => {
+    // Switching straight to another account: its own briefs, not this one's open brief.
+    if (previousUser.current && signedInId && previousUser.current !== signedInId) clearDraft();
     if (previousUser.current && !signedInId) {
       clearDraft();
       setGuestChosen(false);
@@ -208,11 +210,10 @@ export default function Home() {
     setGuestChosen(true);
     try { window.localStorage.setItem(guestKey, "1"); } catch { /* fine */ }
   }
-  /** Back to the sign-in page, from "Sign in" in the header, "Sign out" or "Switch account". */
-  function openSignIn(choosing = false, leaving = "") {
+  /** The sign-in page: from the Guest menu, after signing out of the last account, or "Add another account". */
+  function openSignIn(choosing = false) {
     setGuestChosen(false);
-    setLeavingEmail(leaving.toLowerCase());
-    setChoosingAccount(choosing && knownAccounts.some((account) => account.email.toLowerCase() !== leaving.toLowerCase()));
+    setChoosingAccount(choosing && knownAccounts.length > 0);
     setAuthMessage("");
     try { window.localStorage.removeItem(guestKey); } catch { /* fine */ }
   }
@@ -220,22 +221,34 @@ export default function Home() {
   // Accounts used on this device, offered by "Switch account".
   const [knownAccounts, setKnownAccounts] = useState<KnownAccount[]>([]);
   const [choosingAccount, setChoosingAccount] = useState(false);
-  // The account being switched away from is not offered again.
-  const [leavingEmail, setLeavingEmail] = useState("");
-  const otherAccounts = knownAccounts.filter((account) => account.email.toLowerCase() !== leavingEmail);
+  // "Add another account" shows the sign-in page while the current account stays signed in.
+  const [addingAccount, setAddingAccount] = useState(false);
+  const isSignedIn = (account: KnownAccount) => Boolean(account.id && store.signedInIds.includes(account.id));
+  const otherSignedIn = knownAccounts.filter((account) => isSignedIn(account) && account.id !== store.user?.id);
   useEffect(() => { setKnownAccounts(loadKnownAccounts()); }, []);
   const signedInUser = store.user;
   useEffect(() => {
     if (!signedInUser?.email) return;
     setKnownAccounts((list) => {
-      const next = rememberAccount(list, { email: signedInUser.email, name: signedInUser.name, provider: signedInUser.provider });
+      const next = rememberAccount(list, { id: signedInUser.id, email: signedInUser.email, name: signedInUser.name, provider: signedInUser.provider });
       saveKnownAccounts(next);
       return next;
     });
-  }, [signedInUser?.email, signedInUser?.name, signedInUser?.provider]);
+    setAddingAccount(false);
+  }, [signedInUser?.id, signedInUser?.email, signedInUser?.name, signedInUser?.provider]);
   const passwordInput = useRef<HTMLInputElement>(null);
 
-  function chooseAccount(account: KnownAccount) {
+  /** Open another account: instantly if it is still signed in on this device, otherwise sign in to it. */
+  async function chooseAccount(account: KnownAccount) {
+    accountMenu.current?.removeAttribute("open");
+    if (account.id && isSignedIn(account)) {
+      const outcome = await store.switchTo(account.id);
+      if (outcome === "ok") { setAddingAccount(false); setGuestChosen(false); return; }
+      if (outcome === "unsaved") { setCopied("Your changes haven't saved yet, so you're still in this account. Try again in a moment."); return; }
+      setCopied(`${account.name} needs to sign in again.`);
+    }
+    if (store.user) setAddingAccount(true);
+    else setGuestChosen(false);
     if (account.provider === "google") { void store.signIn(account.email); return; }
     setChoosingAccount(false);
     setAuthMode("signin");
@@ -249,7 +262,7 @@ export default function Home() {
     const next = forgetAccount(knownAccounts, email);
     setKnownAccounts(next);
     saveKnownAccounts(next);
-    if (!next.some((account) => account.email.toLowerCase() !== leavingEmail)) setChoosingAccount(false);
+    if (!next.length) setChoosingAccount(false);
   }
 
   // Email and password, as well as Google.
@@ -281,15 +294,19 @@ export default function Home() {
     }
   }
 
-  async function switchAccount() {
+  /** Sign in to one more account; the current one stays signed in on this device. */
+  async function addAccount() {
     accountMenu.current?.removeAttribute("open");
-    const leaving = store.user?.email ?? "";
-    const done = await store.signOut();
-    if (done) openSignIn(true, leaving);
-    else setConfirmSignOut(true);
+    await store.flush();
+    setChoosingAccount(false);
+    setAuthMode("signin");
+    setAuthEmail("");
+    setAuthPassword("");
+    setAuthMessage("");
+    setAddingAccount(true);
   }
 
-  const showWelcome = store.enabled && guestChosen === false && store.ready && !store.user;
+  const showWelcome = store.enabled && store.ready && (addingAccount || (guestChosen === false && !store.user));
   const waiting = store.enabled && (guestChosen === null || !store.ready) && !store.user;
 
   // Close the account menu when clicking anywhere else.
@@ -303,10 +320,17 @@ export default function Home() {
     return () => document.removeEventListener("click", close);
   }, []);
 
+  /** Signs out of this account only. Another account still signed in on this device opens instead. */
   async function signOut(force = false) {
+    const next = otherSignedIn[0];
     const done = await store.signOut(force);
     setConfirmSignOut(!done);
-    if (done) openSignIn();
+    if (!done) return;
+    if (next?.id && (await store.switchTo(next.id)) === "ok") {
+      setCopied(`Signed out. Now using ${next.name}.`);
+      return;
+    }
+    openSignIn(true);
   }
 
   async function moveBriefs() {
@@ -806,22 +830,24 @@ export default function Home() {
 
           {choosingAccount ? <section className="auth-card" aria-labelledby="auth-title">
             <h2 id="auth-title">Choose an account</h2>
-            <p className="fine">Other accounts used on this device.</p>
+            <p className="fine">Accounts used on this device.</p>
             <ul className="account-choices">
-              {otherAccounts.map((account) => <li key={account.email}>
-                <button className="account-choice" onClick={() => chooseAccount(account)}>
+              {knownAccounts.map((account) => <li key={account.email}>
+                <button className="account-choice" onClick={() => void chooseAccount(account)}>
                   <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
                   <span className="account-choice-text"><strong>{account.name}</strong><span>{account.email}</span></span>
-                  <span className="account-choice-via">{account.provider === "google" ? "Google" : "Password"}</span>
+                  <span className="account-choice-via">{isSignedIn(account) ? "Signed in" : account.provider === "google" ? "Google" : "Password"}</span>
                 </button>
                 <button className="icon-button" onClick={() => forgetKnown(account.email)} aria-label={`Remove ${account.email} from this device`} title="Remove from this device"><X size={15} aria-hidden="true" /></button>
               </li>)}
             </ul>
             {store.authError && <p className="warning" role="alert">{store.authError}</p>}
             <button className="button button-ghost auth-guest" onClick={() => { setChoosingAccount(false); setAuthEmail(""); setAuthPassword(""); }}>Use another account</button>
-            <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>
+            {addingAccount && store.user
+              ? <button className="button button-ghost auth-guest" onClick={() => setAddingAccount(false)}>Back to {store.user.name}</button>
+              : <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>}
           </section> : <section className="auth-card" aria-labelledby="auth-title">
-            <h2 id="auth-title">{signingUp ? "Create your account" : "Sign in to BriefReady"}</h2>
+            <h2 id="auth-title">{signingUp ? "Create your account" : addingAccount ? "Add another account" : "Sign in to BriefReady"}</h2>
             <p className="fine">{signingUp ? "Your briefs are saved privately, on any device." : "Pick up your briefs on any device."}</p>
 
             <form className="auth-form" onSubmit={(event) => void submitAuth(event)} noValidate>
@@ -856,7 +882,9 @@ export default function Home() {
               <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
               Continue with Google
             </button>
-            <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>
+            {addingAccount && store.user
+              ? <button className="button button-ghost auth-guest" onClick={() => setAddingAccount(false)}>Back to {store.user.name}</button>
+              : <button className="button button-ghost auth-guest" onClick={continueAsGuest}>Continue as a guest</button>}
             <p className="fine welcome-fine"><ShieldCheck size={15} aria-hidden="true" /> <span>As a guest, briefs stay in this browser only. You can sign in later and move them into your account. <a href="/privacy">Privacy</a></span></p>
           </section>}
         </div>
@@ -889,8 +917,16 @@ export default function Home() {
                   <span className={`sync sync-${store.sync}`} role="status">{syncLabel}</span>
                   <hr />
                   <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); openMyBriefs(true); }}><FileText size={15} aria-hidden="true" /> My briefs{history.length ? <span className="menu-count">{history.length}</span> : null}</button>
-                  <button className="menu-item" onClick={() => void switchAccount()}><UserRound size={15} aria-hidden="true" /> Switch account</button>
-                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={15} aria-hidden="true" /> Sign out</button>
+                  <hr />
+                  <span className="menu-label">Switch account</span>
+                  <span className="menu-account is-current" aria-current="true"><span className="avatar" aria-hidden="true">{store.user.name.trim().charAt(0).toUpperCase() || "A"}</span><span className="menu-account-text"><strong>{store.user.name}</strong><span>{store.user.email}</span></span><Check size={15} aria-label="Current account" /></span>
+                  {knownAccounts.filter((account) => account.id !== store.user?.id).map((account) => <button key={account.email} className="menu-account" onClick={() => void chooseAccount(account)}>
+                    <span className="avatar" aria-hidden="true">{account.name.trim().charAt(0).toUpperCase() || "A"}</span>
+                    <span className="menu-account-text"><strong>{account.name}</strong><span>{isSignedIn(account) ? account.email : "Signed out"}</span></span>
+                  </button>)}
+                  <button className="menu-item" onClick={() => void addAccount()}><UserRound size={15} aria-hidden="true" /> Add another account</button>
+                  <hr />
+                  <button className="menu-item" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={15} aria-hidden="true" /> Sign out of {store.user.name.split(" ")[0]}</button>
                 </div>
               </details>
             : <details className="account" ref={accountMenu}>

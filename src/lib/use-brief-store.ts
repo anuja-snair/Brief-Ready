@@ -1,5 +1,6 @@
 "use client";
 
+import { loadSessions, storeSession } from "./known-accounts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { briefsToMove, deleteAccountBriefs, loadAccountBriefs, mergeBriefs, saveAccountBriefs } from "./cloud";
@@ -64,6 +65,8 @@ export function useBriefStore() {
   const [sync, setSync] = useState<SyncState>("guest");
   const [syncMessage, setSyncMessage] = useState("");
   const [authError, setAuthError] = useState("");
+  // Accounts with a session on this device, so the menu can switch between them.
+  const [signedInIds, setSignedInIds] = useState<string[]>([]);
   const [moveDismissed, setMoveDismissed] = useState(false);
   const [moving, setMoving] = useState(false);
 
@@ -95,8 +98,12 @@ export function useBriefStore() {
       window.history.replaceState(null, "", window.location.pathname);
     }
     let active = true;
+    const keep = (session: Session | null) => {
+      if (session) setSignedInIds(Object.keys(storeSession(session.user.id, session)));
+    };
     client.auth.getSession().then(({ data }) => {
       if (!active) return;
+      keep(data.session);
       setUser(userFrom(data.session));
       setAuthReady(true);
     }).catch(() => {
@@ -104,6 +111,8 @@ export function useBriefStore() {
     });
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
       // Keep this callback synchronous: Supabase recommends no awaits inside it.
+      // Every new or refreshed session is kept, so switching back to this account needs no sign-in.
+      keep(session);
       setUser((current) => {
         const next = userFrom(session);
         return current?.id === next?.id ? current : next;
@@ -195,6 +204,10 @@ export function useBriefStore() {
     setAccountLoaded(false);
     setSync("loading");
     try { setMoveDismissed(window.localStorage.getItem(moveDismissedKey(userId)) === "1"); } catch { setMoveDismissed(false); }
+    // Switching straight from one account to another: the last account's unsaved changes
+    // were already kept under its own id, so start clean for this one.
+    pending.current.clear();
+    deletes.current.clear();
     const unsynced = readUnsynced(userId);
     for (const brief of unsynced.briefs) pending.current.set(brief.id, brief);
     for (const id of unsynced.deletes) deletes.current.add(id);
@@ -285,6 +298,26 @@ export function useBriefStore() {
     if (error) setAuthError("Couldn't start Google sign-in. Check your connection and try again.");
   }, []);
 
+  /**
+   * Switch to another account that is signed in on this device. Saves this account's changes
+   * first. Returns "ok", "unsaved" (changes couldn't be saved yet) or "sign-in" (that account
+   * needs to sign in again).
+   */
+  const switchTo = useCallback(async (accountId: string): Promise<"ok" | "unsaved" | "sign-in"> => {
+    const client = getSupabase();
+    if (!client) return "sign-in";
+    if (userRef.current?.id === accountId) return "ok";
+    const tokens = loadSessions()[accountId];
+    if (!tokens) return "sign-in";
+    if (!(await flush())) return "unsaved";
+    const { data, error } = await client.auth.setSession(tokens);
+    if (error || !data.session) {
+      setSignedInIds(Object.keys(storeSession(accountId, null)));
+      return "sign-in";
+    }
+    return "ok";
+  }, [flush]);
+
   /** Email and password sign-in. Returns a message to show, or "" when signed in. */
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<string> => {
     const client = getSupabase();
@@ -324,7 +357,9 @@ export function useBriefStore() {
     if (!client) return true;
     const saved = await flush();
     if (!saved && !force) return false;
+    const leaving = userRef.current?.id;
     await client.auth.signOut({ scope: "local" }).catch(() => undefined);
+    if (leaving) setSignedInIds(Object.keys(storeSession(leaving, null)));
     setUser(null);
     return true;
   }, [flush]);
@@ -372,6 +407,9 @@ export function useBriefStore() {
     signInWithEmail,
     signUpWithEmail,
     signOut,
+    switchTo,
+    flush,
+    signedInIds,
     toMove,
     moveDismissed,
     moving,

@@ -801,7 +801,6 @@ export default function Home() {
           }}>
             {clientLanguages.map((code) => <option key={code} value={code}>{languageName[code]}</option>)}
           </select>
-          {clientLanguage !== "en" && <span>BriefReady stays in English for you. The client&apos;s own words are kept as proof, with an English translation beside them, and you can send the questions in {languageName[clientLanguage]} or English.</span>}
           {clientLanguage !== "en" && <label className="switch"><input type="checkbox" checked={showEnglish} onChange={(event) => setShowEnglish(event.target.checked)} /> Show English translations</label>}
         </p>
         {clientLanguage !== "en" && showEnglish && <div className="paper translation" aria-label="The client's message in English">
@@ -911,9 +910,7 @@ export default function Home() {
               <div className="segmented" role="group" aria-labelledby="brief-language-label">
                 {[clientLanguage, "en" as const].map((code) => <button key={code} className={briefLanguage === code ? "is-on" : ""} aria-pressed={briefLanguage === code} onClick={() => setBriefChoice(code)}>{languageName[code]}</button>)}
               </div>
-              <p className="fine">{briefLanguage === "en"
-                ? (translating ? "Translating the brief into English…" : `The whole brief in English, for clients who prefer it. The client's ${languageName[clientLanguage]} answers are translated by AI.`)
-                : `The whole brief in ${languageName[clientLanguage]}, using the client's own words.`} This applies to the PDF, WhatsApp, email and Markdown.</p>
+              {briefLanguage === "en" && translating && <p className="fine">Translating the brief into English…</p>}
               {briefLanguage === "en" && englishIncomplete && !translating && <div className="warning banner-row" role="status">
                 <span>{translationNote || "Some of the client's answers aren't translated yet."} The English brief is only available fully in English, so it is held back until everything is translated. The {languageName[clientLanguage]} version works now.</span>
                 <span className="banner-actions"><button className="button button-small" onClick={retryTranslation}>Try again</button></span>
@@ -942,7 +939,6 @@ export default function Home() {
                 </section>)}
                 {assumptions.length > 0 && <section className="document-section"><h4>{doc?.assumptions ?? "Agreed assumptions"}</h4><dl>{assumptions.map((point) => <div key={`sign-${point.id}`}><dt>{titleIn(point.category)}</dt><dd>{valueIn(point, briefView).text}</dd></div>)}</dl></section>}
                 {deliverablePoints.length > 0 && <section className="document-section"><h4>{doc?.checklist ?? "Deliverables checklist"}</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`} className="document-check">☐ {valueIn(point, briefView).text}</p>)}</section>}
-                {briefLanguage === "en" && clientLanguage !== "en" && points.some((point) => valueIn(point, briefView).original) && <p className="document-note">Some items were translated from {languageName[clientLanguage]} by AI. The {languageName[clientLanguage]} version keeps the client&apos;s own words.</p>}
                 <div className="approval-line"><span>{doc?.clientName ?? "Client name"}</span><span>{doc?.signature ?? "Signature"}</span><span>{doc?.date ?? "Date"}</span></div>
               </div>;
             })()}

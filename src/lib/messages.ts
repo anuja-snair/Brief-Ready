@@ -208,13 +208,10 @@ export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", for
     : [];
   const deliverables = points.filter((point) => point.label === "Confirmed" && (point.category === "deliverable" || point.category === "feature"));
   const checklist = deliverables.length ? [heading("Deliverables checklist", 2), ...deliverables.map((point) => `${format === "markdown" ? "- [ ]" : "☐"} ${valueIn(point, view).text}`), ""] : [];
-  const translatedNote = view && view.clientLanguage !== "en" && points.some((point) => valueIn(point, view).original)
-    ? [`Some items were translated from ${languageName[view.clientLanguage]} by AI. The ${languageName[view.clientLanguage]} version keeps the client's own words.`, ""]
-    : [];
   const approval = format === "whatsapp"
     ? ["If everything looks right, please reply \"Approved\" and I'll get started."]
     : [heading("Approval", 2), "Client name: ____________________", "Signature: ____________________", "Date: ____________________"];
-  const body = [heading("Project brief", 1), `Version date: ${formatDate(date)}`, "", ...sections, ...checklist, ...assumedNote, ...translatedNote, ...approval];
+  const body = [heading("Project brief", 1), `Version date: ${formatDate(date)}`, "", ...sections, ...checklist, ...assumedNote, ...approval];
   return format === "email"
     ? ["Subject: Project brief for your approval", "", "Hi,", "", "Please find the agreed project brief below. If everything looks right, reply \"Approved\" and I'll get started.", "", ...body, "", "Best regards,", "[Your name]"].join("\n")
     : body.join("\n");

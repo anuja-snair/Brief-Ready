@@ -139,11 +139,11 @@ describe("the agreed brief in the client's language or in English", () => {
     expect(valueIn(pages, { language: "en", clientLanguage: "ml" })).toEqual({ text: "ഹോം, മെനു", untranslated: true });
   });
 
-  it("notes AI translation in the English copy", async () => {
+  it("keeps the English copy free of notes about translation", async () => {
     const { briefMessage } = await import("../src/lib/messages");
     const text = briefMessage(points, "agreed", "text", new Date(), { language: "en", clientLanguage: "ml", translations: { "ഹോം, മെനു": "Home, menu" } });
     expect(text).toContain("Pages or screens: Home, menu");
-    expect(text).toContain("translated from Malayalam by AI");
+    expect(text).not.toContain("translated");
   });
 });
 

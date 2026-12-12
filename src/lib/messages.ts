@@ -4,7 +4,7 @@ import { forProduct, formatDateIn, languageName, localQuestion, needsEnglish, sa
 
 /** The brief is grouped the way a client reads a quote. */
 export const briefSections: { title: string; categories: PointCategory[] }[] = [
-  { title: "Scope", categories: ["goal", "deliverable", "scope", "feature", "platform", "language"] },
+  { title: "Scope", categories: ["goal", "deliverable", "scope", "feature", "platform", "language", "exclusion"] },
   { title: "Design and content", categories: ["style", "content"] },
   { title: "Timeline and budget", categories: ["deadline", "budget"] },
   { title: "Technical", categories: ["integration", "domain"] },
@@ -20,6 +20,7 @@ export function formatDate(date = new Date()): string {
 }
 
 export function titleOf(category: PointCategory): string {
+  if (category === "exclusion") return "Not included";
   return decisionChecklist.find((item) => item.category === category)?.title ?? capitalise(category);
 }
 
@@ -50,7 +51,9 @@ export const translationKey = tidy;
 
 /** Website language is only part of a brief when it was asked about (see websiteLanguagePoint). */
 export function hasDecision(points: BriefPoint[], category: PointCategory): boolean {
-  return category !== "language" || points.some((point) => point.category === "language");
+  // Website language and "not included" only appear when there is something to say.
+  if (category === "language" || category === "exclusion") return points.some((point) => point.category === category);
+  return true;
 }
 
 /**

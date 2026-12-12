@@ -51,6 +51,8 @@ Only the user (the freelancer or agency) works in BriefReady. Signed in, briefs 
 - Highlighted request; click any quote to see where it appears
 - Confirmed / Unclear / Missing / Assumed labels, checked by an exact-quote verifier
 - Vague-term detection ("modern", "ASAP", "next month", "would be nice", "like Zomato", budgets without a currency)
+- Understands "no" and "don't want": exclusions are listed under **Not included**, and a request that contradicts itself is asked about
+- A client reply can change something already agreed ("8 pages instead of 5"); the change is recorded
 - A check against the decisions every project needs (goal, deliverable, pages, features, design, content owner, deadline, budget, platform, payments, domain and hosting, definition of done, and site language when relevant)
 - Guided Defaults and "Accept their wording"
 - Up to 7 impact-ranked client questions as WhatsApp text or email, with no question asked twice
@@ -132,7 +134,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key           # optional: 
 ### Automated
 
 ```bash
-npm test           # 104 Vitest tests
+npm test           # 115 Vitest tests
 npm run typecheck
 npm run build
 ```
@@ -141,10 +143,19 @@ The tests cover:
 - the exact-quote verifier and the rule engine
 - Groq handling, with mocked responses
 - language detection, vague words and client wording in all four languages
-- reply reading, including answers in parts and lists
+- reply reading, including answers in parts, lists, and plain replies in Hindi, Malayalam and Tamil
 - message and brief formats in both languages
 - versions, compare and restore
 - saved briefs, cloud storage and switching accounts
+
+`tests/stress.test.ts` runs five hard client scenarios:
+1. **A contradiction:** "with online payments… Actually, I don't want online payments". It is asked about, never confirmed.
+2. **An extremely vague request:** "modern, attractive, affordable and ASAP". Nothing is confirmed that can't be quoted.
+3. **A changed requirement:** "we now need 8 pages instead of 5". The agreed item is updated, and the old value is kept in its note and in the version history.
+4. **A Hinglish request:** the client's words are kept, and the vague ones are asked about.
+5. **A long request** with exclusions ("No blog needed", "no mobile app for now"), a full date and a budget in rupees.
+
+A plain "no" ("No online payments please") answers the question instead of confirming the opposite, even when the AI misreads it.
 
 The examples in `tests/` are written by the team and are not real client data. Each screen was also checked in a browser with Playwright, on desktop and phone sizes.
 

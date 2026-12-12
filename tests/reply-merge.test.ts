@@ -145,3 +145,28 @@ describe("a yoga studio's numbered reply", () => {
     expect(updated.find((point) => point.category === "integration")?.quotedSpan).toBe("Yes, online payment is a must, through Razorpay with UPI. Card payments too.");
   });
 });
+
+describe("plain replies in Indian languages, without numbers", () => {
+  const cases: [string, string, string][] = [
+    ["Malayalam",
+      "നമസ്കാരം, എന്റെ ട്യൂഷൻ സെന്ററിന് ഒരു ആപ്പ് വേണം. കുട്ടികൾക്ക് ക്ലാസ് നോട്ടുകൾ കാണാനും ഫീസ് ഓൺലൈനായി അടയ്ക്കാനും പറ്റണം. ഡിസൈൻ മോഡേൺ ആയിരിക്കണം. അടുത്ത മാസം തന്നെ വേണം. ബജറ്റ് 40000 രൂപ.",
+      "ആൻഡ്രോയിഡ് ആപ്പ് മാത്രം മതി. ജനുവരി 31-നു മുമ്പ് വേണം. നീലയും വെള്ളയും നിറങ്ങൾ, ലളിതമായ ഡിസൈൻ മതി. ആപ്പ് മലയാളത്തിലും ഇംഗ്ലീഷിലും വേണം."],
+    ["Hindi",
+      "नमस्ते, मुझे अपनी बेकरी के लिए एक वेबसाइट चाहिए। डिज़ाइन मॉडर्न होना चाहिए। जल्दी चाहिए।",
+      "15 जनवरी तक चाहिए। फोटो और टेक्स्ट हम भेज देंगे। वेबसाइट हिंदी और अंग्रेज़ी दोनों में हो।"],
+    ["Tamil",
+      "வணக்கம், என் பேக்கரிக்கு ஒரு இணையதளம் வேண்டும். டிசைன் அழகாக இருக்க வேண்டும். சீக்கிரம் வேண்டும்.",
+      "ஜனவரி 20-க்குள் வேண்டும். படங்களை நாங்கள் தருவோம். இணையதளம் தமிழ் மற்றும் ஆங்கிலம் இரண்டிலும் வேண்டும்."],
+  ];
+  for (const [language, request, reply] of cases) {
+    it(`fills the deadline, and more, from a ${language} reply`, () => {
+      const points = rulesOnlyAnalysis(request).points;
+      const updated = mergeClientReply(points, reply);
+      const changed = updated.filter((point, index) => point.label !== points[index].label);
+      expect(updated.find((point) => point.category === "deadline")?.source).toBe("client reply");
+      expect(changed.length).toBeGreaterThanOrEqual(2);
+      if (language === "Malayalam") expect(changed.map((point) => point.category).sort()).toEqual(["deadline", "language", "platform", "style"]);
+      for (const point of changed) expect(reply).toContain(point.quotedSpan);
+    });
+  }
+});

@@ -530,7 +530,7 @@ export default function Home() {
     const currentOrder = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
     const order = result.sentOrder?.length ? result.sentOrder : currentOrder;
     const updated = mergeClientReply(result.points, replyText, order);
-    const changed = updated.filter((point, index) => point.label !== result.points[index]?.label).length;
+    const changed = updated.filter((point, index) => point.label !== result.points[index]?.label || point.quotedSpan !== result.points[index]?.quotedSpan).length;
     if (!changed) {
       setReplyNotice("Nothing in the reply answered an open item, so the brief is unchanged. Check the reply, or answer the items yourself in Review.");
       return;
@@ -689,7 +689,7 @@ export default function Home() {
   }
 
 
-  const titleFor = (point: BriefPoint) => forProduct(decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point, points);
+  const titleFor = (point: BriefPoint) => forProduct(point.category === "exclusion" ? "Not included" : decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point, points);
   const openPoints = points.filter((point) => point.label === "Unclear" || point.label === "Missing");
   const confirmedPoints = points.filter((point) => point.label === "Confirmed");
   const deliverablePoints = confirmedPoints.filter((point) => point.category === "deliverable" || point.category === "feature");
@@ -775,7 +775,7 @@ export default function Home() {
       {point.quotedSpan && <button className="quote" onClick={() => showQuote(point)}>“{point.quotedSpan}” <span>{point.source === "client reply" ? "from their reply" : "show in request"}</span></button>}
       {point.quotedSpan && <EnglishLine text={point.quotedSpan} />}
       {!open && point.editedValue && translationKey(point.editedValue) !== translationKey(point.quotedSpan) && <EnglishLine text={point.editedValue} label="Value in English" />}
-      {(open || point.label === "Assumed") && <p className="item-note">{point.rationale || "Not mentioned in the request."}</p>}
+      {(open || point.label === "Assumed") && <p className="item-note">{forProduct(point.rationale || "Not mentioned in the request.", points)}</p>}
       {open && <div className="item-actions">
         <div className="chips">
           {point.label === "Unclear" && point.quotedSpan && <button className="chip chip-accept" onClick={() => updatePoint(point.id, { label: "Confirmed", editedValue: point.quotedSpan.replace(/[.!]+$/, ""), rationale: "Accepted as stated." })}><Check size={14} aria-hidden="true" /> Accept their wording</button>}
@@ -1208,7 +1208,7 @@ export default function Home() {
               <table className="compare-table">
                 <thead><tr><th scope="col">Decision</th><th scope="col">Version {first.number}</th><th scope="col">Version {second.number}</th></tr></thead>
                 <tbody>{rows.map((row) => <tr key={row.category} className={row.changed ? "is-changed" : undefined}>
-                  <th scope="row">{row.title}{row.changed && <span className="sr-only"> (changed)</span>}</th>
+                  <th scope="row">{forProduct(row.title, points)}{row.changed && <span className="sr-only"> (changed)</span>}</th>
                   <td>{row.before}</td>
                   <td>{row.after}</td>
                 </tr>)}</tbody>
@@ -1227,7 +1227,7 @@ export default function Home() {
               {item.cause === "reply" && item.note && <blockquote className="version-note">{item.note.length > 280 ? `${item.note.slice(0, 280)}…` : item.note}</blockquote>}
               {item.cause === "restore" && item.note && <p className="fine">Went back to {item.note}.</p>}
               <ul className="version-changes">
-                {item.changes.slice(0, 6).map((line) => <li key={line}>{line}</li>)}
+                {item.changes.slice(0, 6).map((line) => <li key={line}>{forProduct(line, points)}</li>)}
                 {item.changes.length > 6 && <li>and {item.changes.length - 6} more</li>}
               </ul>
               <div className="version-actions">

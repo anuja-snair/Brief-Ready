@@ -55,6 +55,8 @@ interface Wording {
   questions: Partial<Record<PointCategory, string>>;
   budgetCurrency: string;
   mentioned: (quote: string) => string;
+  /** After quoting two statements that contradict each other. */
+  whichIsRight: string;
   meaning: (quote: string) => string;
   greeting: string;
   soFar: string;
@@ -85,7 +87,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "प्रोजेक्ट का उद्देश्य", deliverable: "क्या देना है", scope: "पेज या स्क्रीन", feature: "मुख्य फीचर",
       style: "डिज़ाइन", content: "कंटेंट कौन देगा", deadline: "डेडलाइन", budget: "बजट", platform: "प्लेटफ़ॉर्म",
-      integration: "पेमेंट और इंटीग्रेशन", domain: "डोमेन और होस्टिंग", acceptance: "काम पूरा कब माना जाएगा", language: "वेबसाइट की भाषा",
+      integration: "पेमेंट और इंटीग्रेशन", domain: "डोमेन और होस्टिंग", acceptance: "काम पूरा कब माना जाएगा", language: "वेबसाइट की भाषा", exclusion: "शामिल नहीं",
     },
     questions: {
       goal: "इस प्रोजेक्ट से आप सबसे ज़्यादा क्या हासिल करना चाहते हैं?",
@@ -104,6 +106,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     },
     budgetCurrency: "यह किस करेंसी में है, और इसमें क्या-क्या शामिल है?",
     mentioned: (quote) => `आपने लिखा “${quote}”।`,
+    whichIsRight: "इनमें से कौन-सा सही है?",
     meaning: (quote) => `आपने लिखा “${quote}”। क्या आप थोड़ा और बता सकते हैं कि इससे आपका क्या मतलब है?`,
     greeting: "नमस्ते! अपने प्रोजेक्ट की जानकारी भेजने के लिए धन्यवाद।",
     soFar: "अब तक मैंने यह समझा है:",
@@ -125,7 +128,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "Project ka goal", deliverable: "Kya deliver karna hai", scope: "Pages ya screens", feature: "Main features",
       style: "Design ka look", content: "Content kaun dega", deadline: "Deadline", budget: "Budget", platform: "Platform",
-      integration: "Payment aur integrations", domain: "Domain aur hosting", acceptance: "Kaam complete kab maana jayega", language: "Website ki language",
+      integration: "Payment aur integrations", domain: "Domain aur hosting", acceptance: "Kaam complete kab maana jayega", language: "Website ki language", exclusion: "Shamil nahi",
     },
     questions: {
       goal: "Is project se aap sabse zyada kya chahte hain?",
@@ -144,6 +147,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     },
     budgetCurrency: "Yeh kis currency mein hai, aur isme kya-kya include hai?",
     mentioned: (quote) => `Aapne likha “${quote}”.`,
+    whichIsRight: "Inmein se kaunsa sahi hai?",
     meaning: (quote) => `Aapne likha “${quote}”. Kya aap thoda aur bata sakte hain ki iska matlab kya hai?`,
     greeting: "Hi! Apne project ki details bhejne ke liye thank you.",
     soFar: "Ab tak maine yeh samjha hai:",
@@ -165,7 +169,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "പ്രോജക്റ്റിന്റെ ലക്ഷ്യം", deliverable: "നൽകേണ്ടത്", scope: "പേജുകൾ / സ്ക്രീനുകൾ", feature: "പ്രധാന ഫീച്ചറുകൾ",
       style: "ഡിസൈൻ", content: "കണ്ടന്റ് ആര് നൽകും", deadline: "ഡെഡ്‌ലൈൻ", budget: "ബജറ്റ്", platform: "പ്ലാറ്റ്‌ഫോം",
-      integration: "പേയ്‌മെന്റും ഇന്റഗ്രേഷനുകളും", domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും", acceptance: "ജോലി പൂർത്തിയായി എന്ന് എപ്പോൾ കണക്കാക്കും", language: "വെബ്സൈറ്റിന്റെ ഭാഷ",
+      integration: "പേയ്‌മെന്റും ഇന്റഗ്രേഷനുകളും", domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും", acceptance: "ജോലി പൂർത്തിയായി എന്ന് എപ്പോൾ കണക്കാക്കും", language: "വെബ്സൈറ്റിന്റെ ഭാഷ", exclusion: "ഉൾപ്പെടുത്തേണ്ടാത്തവ",
     },
     questions: {
       goal: "ഈ പ്രോജക്റ്റിലൂടെ പ്രധാനമായും എന്താണ് നേടാൻ ആഗ്രഹിക്കുന്നത്?",
@@ -184,6 +188,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     },
     budgetCurrency: "ഇത് ഏത് കറൻസിയിലാണ്, അതിൽ എന്തൊക്കെ ഉൾപ്പെടുന്നു?",
     mentioned: (quote) => `നിങ്ങൾ എഴുതിയത് “${quote}” എന്നാണ്.`,
+    whichIsRight: "ഇതിൽ ഏതാണ് ശരി?",
     meaning: (quote) => `നിങ്ങൾ എഴുതിയത് “${quote}” എന്നാണ്. ഇതുകൊണ്ട് എന്താണ് ഉദ്ദേശിക്കുന്നതെന്ന് കുറച്ചുകൂടി വിശദമാക്കാമോ?`,
     greeting: "നമസ്കാരം! നിങ്ങളുടെ പ്രോജക്റ്റിന്റെ വിവരങ്ങൾ അയച്ചതിന് നന്ദി.",
     soFar: "ഇതുവരെ ഞാൻ മനസ്സിലാക്കിയത്:",
@@ -205,7 +210,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     titles: {
       goal: "திட்டத்தின் நோக்கம்", deliverable: "வழங்க வேண்டியவை", scope: "பக்கங்கள் / திரைகள்", feature: "முக்கிய அம்சங்கள்",
       style: "வடிவமைப்பு", content: "உள்ளடக்கத்தை யார் தருவார்கள்", deadline: "காலக்கெடு", budget: "பட்ஜெட்", platform: "தளம்",
-      integration: "பணம் செலுத்துதல் மற்றும் இணைப்புகள்", domain: "டொமைன் மற்றும் ஹோஸ்டிங்", acceptance: "வேலை முடிந்ததாக எப்போது கருதப்படும்", language: "இணையதளத்தின் மொழி",
+      integration: "பணம் செலுத்துதல் மற்றும் இணைப்புகள்", domain: "டொமைன் மற்றும் ஹோஸ்டிங்", acceptance: "வேலை முடிந்ததாக எப்போது கருதப்படும்", language: "இணையதளத்தின் மொழி", exclusion: "சேர்க்க வேண்டாதவை",
     },
     questions: {
       goal: "இந்தத் திட்டத்தின் மூலம் முக்கியமாக என்ன அடைய விரும்புகிறீர்கள்?",
@@ -224,6 +229,7 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     },
     budgetCurrency: "இது எந்த நாணயத்தில், அதில் என்னென்ன அடங்கும்?",
     mentioned: (quote) => `நீங்கள் “${quote}” என்று குறிப்பிட்டீர்கள்.`,
+    whichIsRight: "இவற்றில் எது சரி?",
     meaning: (quote) => `நீங்கள் “${quote}” என்று குறிப்பிட்டீர்கள். இதன் மூலம் நீங்கள் என்ன சொல்ல வருகிறீர்கள் என்று இன்னும் கொஞ்சம் விளக்க முடியுமா?`,
     greeting: "வணக்கம்! உங்கள் திட்டத்தின் விவரங்களை அனுப்பியதற்கு நன்றி.",
     soFar: "இதுவரை நான் புரிந்துகொண்டது:",
@@ -250,6 +256,7 @@ export function localQuestion(point: BriefPoint, language: Exclude<ClientLanguag
   const words = wording[language];
   const quote = trimQuote(point.quotedSpan);
   if (point.needsMeaning && quote) return words.meaning(quote);
+  if (point.conflictsWith && quote) return `${words.mentioned(trimQuote(point.conflictsWith))} ${words.mentioned(quote)} ${words.whichIsRight}`;
   const question = point.category === "budget" && point.label === "Unclear" && quote
     ? words.budgetCurrency
     : words.questions[point.category] ?? words.questions.goal ?? "";

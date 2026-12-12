@@ -1,4 +1,4 @@
-import { buildQuestions, decisionChecklist, detectPii, flagVagueTerms, rulesOnlyAnalysis } from "./rules";
+import { applyNegations, buildQuestions, decisionChecklist, detectPii, flagVagueTerms, rulesOnlyAnalysis } from "./rules";
 import { impactFor, verifyModelPoints } from "./verify";
 import { categories, labels } from "./types";
 import type { AnalysisResult, BriefPoint, ModelPoint } from "./types";
@@ -53,6 +53,8 @@ export const systemPrompt = [
   "The request may be written in English, Hindi, Malayalam, Tamil or Hinglish (Hindi in English letters), or a mix.",
   "Always write point and rationale in English. Copy quotedSpan character for character from the request, in its original language and script: never translate or transliterate a quote.",
   "Set confidence to low when you are not sure what the client means by a phrase; label that point Unclear instead of guessing.",
+  "If the client says they do not want something (\"no online payments\", \"no blog needed\", \"nahi chahiye\"), never label it as wanted: quote the whole negative phrase and say it is not wanted.",
+  "If the request contradicts itself (asks for something and later says it isn't wanted, or gives two different dates or budgets), label that point Unclear and quote the later statement.",
   "Use category language only for the language(s) the finished website or app itself should be in, and only when the request says so.",
 ].join(" ");
 
@@ -151,7 +153,9 @@ export function combineWithRules(modelPoints: BriefPoint[], source: string): Omi
       });
     }
   }
-  return { points, questions: buildQuestions(points), piiWarnings: detectPii(source) };
+  // The AI can still quote "online payments" out of "I don't want online payments": check every "no".
+  const checked = applyNegations(points, source);
+  return { points: checked, questions: buildQuestions(checked), piiWarnings: detectPii(source) };
 }
 
 /**

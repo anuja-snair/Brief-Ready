@@ -15,6 +15,8 @@ export const categories = [
   "domain",
   "acceptance",
   "language",
+  /** Something the client said they do not want ("No blog needed"). */
+  "exclusion",
   "other",
 ] as const;
 export type PointCategory = (typeof categories)[number];
@@ -34,6 +36,8 @@ export interface BriefPoint {
   editedValue: string;
   /** The AI could not tell what the client meant, so the client is asked to explain in their own words. */
   needsMeaning?: boolean;
+  /** The request says both this and the opposite ("with online payments" … "I don't want online payments"). */
+  conflictsWith?: string;
 }
 
 export interface ClientQuestion {

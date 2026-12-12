@@ -9,7 +9,7 @@ import type {
   PointCategory,
 } from "./types";
 
-const comparison = /\b(?:looks?|feels?|something|exactly)\s+like\s+[^,.!?]+|\bsimilar\s+to\s+[^,.!?]+|\binspired\s+by\s+[^,.!?]+|\blike\s+(?:the\s+)?[A-Z][\w.-]+(?:\s+(?:app|site|website|store))?/;
+const comparison = /\b(?:looks?|feels?|something|exactly)\s+like\s+[^,.!?]+|\bsimilar\s+to\s+[^,.!?]+|\binspired\s+by\s+[^,.!?]+|\blike\s+(?:the\s+)?[A-Z][\w.'’-]+(?:\s+[A-Z][\w.'’-]+)*(?:\s+(?:app|site|website|store))?/;
 
 // Hindi, Malayalam and Tamil words have no \b word boundaries in JavaScript, so those patterns match the word itself.
 export const vagueTerms: { pattern: RegExp; question: string; kind?: "deadline" | "style" | "budget" }[] = [
@@ -184,8 +184,8 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     };
 
     const goal = sentence.match(
-      /\b(?:build|create|make|develop|design)\b[^.!?]*|\b(?:need|want|looking for|require)s?\s+(?:a|an|the|our|new)?\s*(?:website|web ?app|app|site|platform|portal|store|system|tool)\b[^.!?]*/i,
-    )?.[0]?.trim();
+      /\b(?:build|create|make|develop)\b[^.!?]*|\bdesign\s+(?:a|an|the|my|our|me)\b[^.!?]*|\b(?:need|want|looking for|require)s?\s+(?:a|an|the|our|new)?\s*(?:website|web ?app|app|site|platform|portal|store|system|tool)\b[^.!?]*/i,
+    )?.[0]?.replace(/,?\s+(?:but|though|however)\b[\s\S]*$/i, "").replace(/[,;]\s*$/, "").trim();
     if (goal) add("goal", goal);
 
     const localStyle = vagueTerms.find(({ kind, pattern }) => kind === "style" && pattern.test(sentence));
@@ -197,12 +197,17 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     }
 
     const hasDate = Boolean(chrono.parseDate(sentence, new Date(), { forwardDate: true }));
-    const dateQuote = sentence.match(/\b(?:by|before|on)\s+(?:\w+\s+){0,2}\d{1,2}(?:,?\s+\d{4})?|\b(?:deadline|due date|launch date)\s*[:is-]*\s*[^,.!?]+/i)?.[0];
+    // The whole date as the client wrote it: "by 20 January", not "by 20".
+    const parsedDate = chrono.parse(sentence, new Date(), { forwardDate: true }).find((item) => /\d|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec/i.test(item.text));
+    const leadIn = parsedDate ? sentence.slice(0, parsedDate.index).match(/\b(?:by|before|on|until|till|latest by|no later than)\s+(?:the\s+)?$/i)?.[0] ?? "" : "";
+    const dateQuote = parsedDate
+      ? sentence.slice(parsedDate.index - leadIn.length, parsedDate.index + parsedDate.text.length).trim()
+      : sentence.match(/\b(?:deadline|due date|launch date)\s*[:is-]*\s*[^,.!?]+/i)?.[0];
     const vagueDeadline = vagueTerms.find(({ pattern, kind }) => (kind === "deadline" || /quickly|asap/i.test(pattern.source)) && pattern.test(sentence));
     if (dateQuote && hasDate) add("deadline", dateQuote);
     else if (vagueDeadline) add("deadline", sentence.match(vagueDeadline.pattern)?.[0] ?? "", vagueDeadline.question);
 
-    const budgetQuote = sentence.match(/\b(?:budget|cost|price)\s*(?:is|of|:)?\s*(?:around|about|approx\.?|roughly|lagbhag|kareeb|max(?:imum)?)?\s*(?:₹|rs\.?\s*)?[$₹]?[\d,.]+\s*[kK]?\b|\b(?:₹|\$)\s*[\d,.]+\s*[kK]?\b/i)?.[0]
+    const budgetQuote = sentence.match(/\b(?:budget|cost|price)\s*(?:is|of|:)?\s*(?:around|about|approx\.?|roughly|lagbhag|kareeb|max(?:imum)?)?\s*(?:₹|rs\.?\s*)?[$₹]?\d[\d,.]*\s*[kK]?\b(?:\s*(?:rupees?|rs\.?|inr|usd|dollars?|lakhs?))?|\b(?:₹|\$)\s*[\d,.]+\s*[kK]?\b/i)?.[0]?.trim()
       // "बजट 20 हज़ार", "ബജറ്റ് 20000 രൂപ", "பட்ஜெட் 15k", "budget 15k hai"
       ?? sentence.match(/(?:बजट|ബജറ്റ്|பட்ஜெட்)\s*[^\d\n]{0,15}[\d,.]+\s*(?:k|K|ह(?:\u095B|\u091C\u093C?)ार|ആയിരം|ஆயிரம்)?\s*(?:रुपये|रुपए|രൂപ|ரூபாய்)?/)?.[0]
       ?? sentence.match(/(?:₹|रू\.?|ரூ\.)\s*[\d,.]+|[\d,.]+\s*(?:ह(?:\u095B|\u091C\u093C?)ार|ആയിരം|ஆயிரம்)?\s*(?:रुपये|रुपए|രൂപ|ரூபாய்)/)?.[0];
@@ -223,17 +228,26 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
       const bareApp = sentence.match(/\bapp\b/i)?.[0] ?? sentence.match(/ऐप|ആപ്പ്|ஆப்/)?.[0];
       if (bareApp) add("platform", bareApp, "Is this a website, a web app or a mobile app?");
     }
-    const integrationQuote = sentence.match(/\b(?:payments?|pay|paying|checkout|stripe|razorpay|upi|integrations?)\b[^,.!?]*/i)?.[0];
+    // A few words before too: "with online payments" and "don't want online payments" are different statements.
+    const integrationQuote = sentence.match(/(?:\b(?:don['’]?t|do not|no|not|without|with)\s+(?:[\w'’]+\s+){0,2})?\b(?:payments?|pay|paying|checkout|stripe|razorpay|upi|integrations?)\b[^,.!?]*/i)?.[0]?.trim();
     if (integrationQuote) add("integration", integrationQuote);
     const domainQuote = sentence.match(/\b(?:domain|hosting|hosted|server)\b[^,.!?]*/i)?.[0];
     if (domainQuote) add("domain", domainQuote);
     const acceptanceQuote = sentence.match(/\b(?:definition of done|acceptance criteria|success means|considered complete)\b[^,.!?]*/i)?.[0];
     if (acceptanceQuote) add("acceptance", acceptanceQuote);
 
-    const featureMatches = sentence.match(/\b(?:online ordering|gallery|contact form|login|sign[- ]?up|register|registration|booking|search|dashboard|newsletter|donation|video lessons|checkout|chat|notifications?|reviews?)\b/gi) ?? [];
+    // "…, but no mobile app for now": something left out, inside a longer sentence.
+    if (matched) {
+      for (const found of sentence.matchAll(/\b(?:no|without)\s+(?!(?:online\s+)?pay)[a-z][^,.!?]*/gi)) {
+        if (!unsure.test(found[0])) modelPoints.push({ point: capitalise(found[0].trim()), category: "exclusion", label: "Confirmed", quotedSpan: found[0].trim(), rationale: "" });
+      }
+    }
+        const featureMatches = sentence.match(/\b(?:online ordering|gallery|contact form|login|sign[- ]?up|register|registration|booking|search|dashboard|newsletter|donation|video lessons|checkout|chat|notifications?|reviews?)\b/gi) ?? [];
     for (const feature of featureMatches) add("feature", feature);
     if (!matched) {
-      modelPoints.push({ point: sentence, category: "other", label: "Confirmed", quotedSpan: sentence, rationale: "" });
+      // "No blog needed." is something left out, and the brief should say so.
+      const left = negation.test(sentence) && !unsure.test(sentence);
+      modelPoints.push({ point: left ? sentence.replace(/[.!?।]+$/, "") : sentence, category: left ? "exclusion" : "other", label: "Confirmed", quotedSpan: sentence, rationale: "" });
     }
   }
 
@@ -254,7 +268,7 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     }
   }
 
-  const points = flagVagueTerms(verifyModelPoints(modelPoints, source));
+  const points = applyNegations(flagVagueTerms(verifyModelPoints(modelPoints, source)), source);
   return {
     points,
     questions: buildQuestions(points),
@@ -263,9 +277,96 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
   };
 }
 
+// "No", "don't want", "not needed", "nahi chahiye", "नहीं चाहिए", "വേണ്ട", "வேண்டாம்"…
+const negation = /\b(?:no|not|don['’]?t|do not|doesn['’]?t|does not|won['’]?t|will not|without|never|except|excluding|skip|nahi|nahin|mat)\b|नहीं|नही|मत|बिना|വേണ്ട|ആവശ്യമില്ല|ഇല്ലാതെ|வேண்டாம்|தேவையில்லை|இல்லாமல்/i;
+// "Not sure if we need payments" is undecided, not a "no".
+const unsure = /\bnot sure\b|\bmaybe\b|\bmight\b|\bundecided\b|\bnot (?:yet )?decided\b|\bpata nahi\b|पता नहीं|തീരുമാനിച്ചിട്ടില്ല|அறியவில்லை|தெரியவில்லை/i;
+
+/** The part of the sentence a quote sits in: commas, semicolons and "but" end it. */
+function clauseAround(source: string, quote: string): { text: string; start: number } | undefined {
+  const at = source.indexOf(quote);
+  if (at < 0) return undefined;
+  const before = source.slice(0, at);
+  const breaks = [...before.matchAll(/[.!?।\n,;]|\bbut\b|\bthough\b|\bhowever\b|\bactually\b/gi)];
+  const last = breaks[breaks.length - 1];
+  const start = last ? last.index! + last[0].length : 0;
+  const after = source.slice(at + quote.length).search(/[.!?।\n,;]|\bbut\b|\bthough\b|\bhowever\b/i);
+  const end = after < 0 ? source.length : at + quote.length + after;
+  const raw = source.slice(start, end);
+  const lead = raw.length - raw.trimStart().length;
+  return { text: raw.trim(), start: start + lead };
+}
+
+const sameThing = (a: string, b: string) => {
+  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const x = words(a);
+  return [...words(b)].some((word) => x.has(word) || [...x].some((other) => other.startsWith(word.slice(0, 5)) && word.length >= 5));
+};
+
+/**
+ * Finds what the client said they do NOT want. "No online payments please" is not a request for
+ * payments: it answers the payments question with "not needed". "Online payments … actually I
+ * don't want online payments" contradicts itself, so the client is asked which is right.
+ */
+export function applyNegations(points: BriefPoint[], source: string): BriefPoint[] {
+  const text = source.normalize("NFC");
+  const checked = ["integration", "feature", "platform", "deliverable"];
+  const isNegated = (point: BriefPoint) => {
+    if (point.label !== "Confirmed" || point.source !== "request" || !point.quotedSpan || !checked.includes(point.category)) return undefined;
+    const clause = clauseAround(text, point.quotedSpan);
+    if (!clause || unsure.test(clause.text) || !negation.test(clause.text)) return undefined;
+    return clause;
+  };
+  const negatives = new Map(points.map((point) => [point, isNegated(point)] as const).filter((entry): entry is [BriefPoint, { text: string; start: number }] => Boolean(entry[1])));
+  if (!negatives.size) return points;
+  const dropped = new Set<BriefPoint>();
+  const result: BriefPoint[] = [];
+  for (const point of points) {
+    const clause = negatives.get(point);
+    if (!clause) { result.push(point); continue; }
+    // The same thing asked for elsewhere in the request: a contradiction to ask about.
+    const candidates = points.filter((other) => other !== point && !negatives.has(other) && other.label === "Confirmed" && other.source === "request"
+      && (other.category === point.category || other.category === "goal") && other.quotedSpan && sameThing(other.quotedSpan, clause.text)
+      && !(clauseAround(text, other.quotedSpan)?.text === clause.text));
+    const opposite = candidates.find((other) => other.category === point.category) ?? candidates[0];
+    if (opposite) {
+      if (opposite.category === point.category) dropped.add(opposite);
+      result.push({
+        ...point,
+        label: "Unclear",
+        quotedSpan: clause.text,
+        // The whole statement, so the client sees exactly what they said: "I'd like online payments".
+        conflictsWith: opposite.category === point.category ? clauseAround(text, opposite.quotedSpan)?.text ?? opposite.quotedSpan : opposite.quotedSpan,
+        rationale: "The request asks for this and also says it isn't wanted.",
+        editedValue: decisionChecklist.find((item) => item.category === point.category)?.title ?? point.point,
+      });
+      continue;
+    }
+    // A clear "no": for payments that decides the question; anything else is listed as not included.
+    const decided = point.category === "integration";
+    result.push({
+      ...point,
+      category: decided ? point.category : "exclusion",
+      quotedSpan: clause.text,
+      point: capitalise(clause.text),
+      editedValue: capitalise(clause.text),
+      rationale: "The client said this is not wanted.",
+    });
+  }
+  // One question per contradiction, and no stale positives left behind.
+  const seen = new Set<string>();
+  return result.filter((point) => !dropped.has(point)).filter((point) => {
+    const key = `${point.category}|${point.quotedSpan}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /** Unclear items quote the client back, so the question shows we read their message. */
 function questionFor(point: BriefPoint, question: string): string {
   if (point.label !== "Unclear" || !point.quotedSpan) return question;
+  if (point.conflictsWith) return `You mentioned “${point.conflictsWith.replace(/[.!?।]+$/, "")}” and also “${point.quotedSpan.replace(/[.!?।]+$/, "")}”. Which one is right?`;
   if (point.needsMeaning) return `You wrote “${point.quotedSpan.replace(/[.!?।]+$/, "")}”. Could you tell me a bit more about what you mean?`;
   const asked = point.category === "budget" && !vagueTerms.some(({ pattern }) => pattern.test(point.quotedSpan))
     ? "Which currency is that, and what should it include?"
@@ -320,6 +421,7 @@ const reasons: Record<PointCategory, string> = {
   domain: "So it is clear who owns the domain and pays for renewals.",
   acceptance: "So we both know when the project is finished.",
   language: "A site in two languages needs every page and its content twice.",
+  exclusion: "So we agree on what is left out.",
   other: "So nothing is left to guesswork.",
 };
 

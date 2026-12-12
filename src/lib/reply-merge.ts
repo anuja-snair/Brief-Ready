@@ -1,7 +1,7 @@
 import * as chrono from "chrono-node";
+import { toAsciiDigits } from "./language";
 import { flagVagueTerms } from "./rules";
 import type { BriefPoint, PointCategory } from "./types";
-import { toAsciiDigits } from "./language";
 
 /**
  * Reading a client's reply.
@@ -41,19 +41,19 @@ const labelWords: [RegExp, PointCategory][] = [
 
 // Plain sentences must be specific to count. Vague words such as "modern" never confirm anything.
 const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
-  scope: /\b\d+\s*(?:pages?|screens?|sections?)\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:pages?|screens?|sections?)\b/i,
-  budget: /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)\b|\b(?:rs\.?|rupees?|inr|usd|dollars?)\b[^.]{0,20}\d|\b\d{1,3}(?:,\d{2,3})+\b|\bbudget\b/i,
-  content: /\b(?:we|i|they|client)(?:['’]ll|\s+will|\s+can)\s+(?:provide|send|supply|write|share|give)\b|\b(?:content|copy|text|photos?|images?)\s+(?:will\s+be\s+)?(?:provided|supplied|sent|written)\b/i,
-  platform: /\b(?:website|web app|mobile app|ios|android|browser|responsive)\b/i,
-  integration: /\b(?:payments?|pay|stripe|razorpay|upi|checkout|integrat\w*|cash on (?:delivery|pickup))\b/i,
-  domain: /\b(?:our|existing|own|we have|we['’]ll|we will|you can|please)\b[^.]{0,40}\b(?:domain|hosting)\b|\b(?:domain|hosting)\b[^.]{0,40}\b(?:handle|provide|set up|setup|own|existing|manage)\b/i,
+  scope: /\b\d+\s*(?:pages?|screens?|sections?)\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:pages?|screens?|sections?)\b|\d+\s*(?:പേജ്|പേജുകൾ|സ്ക്രീൻ|സ്ക്രീനുകൾ|पेज|पन्ने|स्क्रीन|பக்கம்|பக்கங்கள்|ஸ்கிரீன்)/i,
+  budget: /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)\b|\b(?:rs\.?|rupees?|inr|usd|dollars?)\b[^.]{0,20}\d|\b\d{1,3}(?:,\d{2,3})+\b|\bbudget\b|രൂപ|रुपये|रुपए|रुपया|ரூபாய்/i,
+  content: /\b(?:we|i|they|client)(?:['’]ll|\s+will|\s+can)\s+(?:provide|send|supply|write|share|give)\b|\b(?:content|copy|text|photos?|images?)\s+(?:will\s+be\s+)?(?:provided|supplied|sent|written)\b|(?:ഞങ്ങൾ|ഞാൻ)[^.।]{0,40}(?:തരാം|തരും|അയക്കാം|അയയ്ക്കാം|നൽകാം)|(?:हम|मैं)[^.।]{0,40}(?:देंगे|भेजेंगे|दूंगा|दूँगा|दूंगी|भेज देंगे)|(?:நாங்கள்|நான்)[^.]{0,40}(?:தருவோம்|அனுப்புவோம்|தருகிறேன்|தருகிறோம்|கொடுப்போம்)/i,
+  platform: /\b(?:website|web app|mobile app|ios|android|browser|responsive)\b|ആൻഡ്രോയിഡ്|ഐഫോൺ|വെബ്സൈറ്റ്|മൊബൈൽ ആപ്പ്|एंड्रॉइड|एंड्रॉयड|आईफोन|वेबसाइट|मोबाइल ऐप|ஆண்ட்ராய்டு|ஐபோன்|இணையதளம்|மொபைல்/i,
+  integration: /\b(?:payments?|pay|stripe|razorpay|upi|checkout|integrat\w*|cash on (?:delivery|pickup))\b|പേയ്മെന്റ്|പേയ്‌മെന്റ്|പണം അടയ്ക്ക|पेमेंट|भुगतान|பேமெண்ட்|பணம் செலுத்த/i,
+  domain: /\b(?:our|existing|own|we have|we['’]ll|we will|you can|please)\b[^.]{0,40}\b(?:domain|hosting)\b|\b(?:domain|hosting)\b[^.]{0,40}\b(?:handle|provide|set up|setup|own|existing|manage)\b|ഡൊമെയ്ൻ|ഡൊമൈൻ|ഹോസ്റ്റിംഗ്|डोमेन|होस्टिंग|டொமைன்|ஹோஸ்டிங்/i,
   acceptance: /\b(?:definition of done|considered (?:complete|done|finished)|sign[- ]?off|done when|complete when|finished when|acceptance)\b/i,
-  style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?rs?|colou?r (?:scheme|theme|palette)s?|themes?|shades|palette|fonts?|look and feel|layout)\b/i,
-  feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b/i,
+  style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?rs?|colou?r (?:scheme|theme|palette)s?|themes?|shades|palette|fonts?|look and feel|layout)\b|നിറങ്ങൾ|നിറം|रंग|டிசைன்[^.]{0,30}(?:நிற|எளிமை)|நிறம்|நிறங்கள்|ഡിസൈൻ[^.]{0,40}(?:നിറ|ലളിത)|डिज़ाइन[^.।]{0,30}(?:रंग|सिंपल|सादा)/i,
+  feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b|ലോഗിൻ|ബുക്കിംഗ്|लॉगिन|बुकिंग|லாகின்|புக்கிங்/i,
   goal: /\b(?:goal|purpose|aim)\b/i,
   // "A finished website where people can book and pay" names what is delivered, even though it mentions paying.
   deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b|^\s*(?:an?|the|one)\s+(?:(?:finished|working|complete|completed|live|fully working|ready|responsive|simple|new)\s+)*(?:website|web ?app|mobile app|app|site|online store|store|portal)\b/i,
-  language: /\b(?:english|hindi|malayalam|tamil|bilingual)\b|अंग्रेज़ी|अंग्रेजी|हिंदी|हिन्दी|ഇംഗ്ലീഷ്|മലയാളം|മലയാളത്തിൽ|ஆங்கிலம்|தமிழ்|தமிழில்/i,
+  language: /\b(?:english|hindi|malayalam|tamil|bilingual)\b|अंग्रेज़ी|अंग्रेजी|हिंदी|हिन्दी|ഇംഗ്ലീഷ|മലയാള|ஆங்கிலம்|தமிழ்|தமிழில்/i,
 };
 
 const undecided = new RegExp([
@@ -150,10 +150,31 @@ export function parseReply(reply: string): Clause[] {
   return clauses;
 }
 
+// Month names in Hindi, Malayalam and Tamil, so "ജനുവരി 31" is read as a date.
+const nativeMonths: [RegExp, string][] = [
+  [/जनवरी|ജനുവരി|ஜனவரி/g, "January"], [/फ़रवरी|फरवरी|ഫെബ്രുവരി|பிப்ரவரி/g, "February"], [/मार्च|മാർച്ച്|மார்ச்/g, "March"],
+  [/अप्रैल|ഏപ്രിൽ|ஏப்ரல்/g, "April"], [/(?<![\p{L}\p{M}])(?:मई|മേയ്|മെയ്|மே)(?![\p{L}\p{M}])/gu, "May"], [/जून|ജൂൺ|ஜூன்/g, "June"],
+  [/जुलाई|ജൂലൈ|ஜூலை/g, "July"], [/अगस्त|ഓഗസ്റ്റ്|ആഗസ്റ്റ്|ஆகஸ்ட்/g, "August"], [/सितंबर|सितम्बर|സെപ്റ്റംബർ|செப்டம்பர்/g, "September"],
+  [/अक्टूबर|ഒക്ടോബർ|அக்டோபர்/g, "October"], [/नवंबर|नवम्बर|നവംബർ|நவம்பர்/g, "November"], [/दिसंबर|दिसम्बर|ഡിസംബർ|டிசம்பர்/g, "December"],
+];
+
+/** Dates written in an Indian language, in a form the date reader understands: "ജനുവരി ൩൧" → "January 31". */
+export function withEnglishDates(text: string): string {
+  return nativeMonths.reduce((result, [pattern, month]) => result.replace(pattern, ` ${month} `), toAsciiDigits(text))
+    .replace(/(\d)-(?=[^\d\s])/g, "$1 ");
+}
+
+// "now" or a bare "5" are not deadlines; a month, a day name or a span of days or weeks is.
+const dateWords = /january|february|march|april|\bmay\b|june|july|august|september|october|november|december|\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b|\d{1,2}[/-]\d{1,2}|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|\bweeks?\b|\bdays?\b|\bmonths?\b/i;
+
+function readsAsDate(text: string): boolean {
+  const english = withEnglishDates(text);
+  return chrono.parse(english, new Date(), { forwardDate: true }).some((found) => dateWords.test(found.text)) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(english)
+    || /\d+\s*(?:दिन|हफ्ते|हफ़्ते|सप्ताह|महीने|ദിവസം|ദിവസത്തിനുള്ളിൽ|ആഴ്ച|മാസം|நாள்|நாட்கள்|வாரம்|மாதம்)/.test(english);
+}
+
 function plainMatch(category: PointCategory, text: string): boolean {
-  if (category === "deadline") {
-    return Boolean(chrono.parseDate(text, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(text);
-  }
+  if (category === "deadline") return readsAsDate(text);
   if (category === "domain" && /\bexclud/i.test(text)) return false;
   return plainMatchers[category]?.test(text) ?? false;
 }
@@ -175,8 +196,8 @@ export function hasConcreteDetail(category: PointCategory, quote: string): boole
       // Colours and "colour", "logo", "like … website" in Hindi, Malayalam and Tamil.
       || /रंग|सफ़ेद|सफेद|भूरा|भूरे|काला|नीला|हरा|लाल|गुलाबी|क्रीम|लोगो|जैसे .{1,40}वेबसाइट|നിറ|വെള്ള|തവിട്ട്|കറുപ്പ്|നീല|പച്ച|ചുവപ്പ്|പിങ്ക്|ലോഗോ|போல|நிறம்|வெள்ளை|பழுப்பு|கருப்பு|நீலம்|பச்சை|சிவப்பு|லோகோ/.test(quote);
   }
-  if (category === "deadline") return Boolean(chrono.parseDate(quote, new Date(), { forwardDate: true })) || /\b\d+\s*(?:days?|weeks?|months?)\b/i.test(quote);
-  if (category === "budget") return /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)?\b/i.test(quote);
+  if (category === "deadline") return readsAsDate(quote);
+  if (category === "budget") return /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)?\b/i.test(toAsciiDigits(quote));
   // Elsewhere, anything more than a few words is treated as a real answer.
   return quote.split(/\s+/).filter(Boolean).length >= 4;
 }
@@ -213,9 +234,27 @@ function numberedAnswer(clauses: (Clause & { target?: PointCategory })[], catego
   return start >= 0 && end > start ? { ...first, quote: reply.slice(start, end) } : first;
 }
 
+// "We now need 8 pages instead of 5", "Actually, no online payments": a change to something already agreed.
+const changeMarker = /\b(?:instead|change[ds]?|changing|now\s+(?:we\s+)?(?:need|want)|actually|rather than|update[ds]?|revised?|no longer|any\s?more|on second thought)\b|के बजाय|की जगह|बदल|പകരം|മാറ്റ|ഇനി|பதிலாக|மாற்ற|இப்போது/i;
+
 export function mergeClientReply(points: BriefPoint[], reply: string, questionCategories: PointCategory[] = []): BriefPoint[] {
   const clauses = parseReply(reply).map((clause) => ({ ...clause, target: categoryForNumbered(clause, questionCategories) }));
   const updated = points.map((point) => {
+    if (point.label === "Confirmed" && point.category !== "other") {
+      // Only a clear change, specific enough to show which item it belongs to.
+      const change = clauses.find((item) => item.number === undefined && changeMarker.test(item.quote)
+        && (item.label === point.category || (item.label === undefined && plainMatch(point.category, item.quote))));
+      if (!change || !reply.includes(change.quote) || change.quote === point.quotedSpan) return point;
+      if (points.some((other) => other !== point && other.category === point.category && other.label !== "Confirmed")) return point;
+      return {
+        ...point,
+        quotedSpan: change.quote,
+        source: "client reply" as const,
+        rationale: `Changed in the client's reply. Before: “${point.quotedSpan}”.`,
+        verified: false,
+        editedValue: change.value ?? change.quote,
+      };
+    }
     if (point.label !== "Missing" && point.label !== "Unclear") return point;
     const clause =
       numberedAnswer(clauses, point.category, reply)

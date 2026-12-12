@@ -21,7 +21,9 @@ export const vagueTerms: { pattern: RegExp; question: string; kind?: "deadline" 
   // A comparison ("looks like the Zomato app", "similar to Airbnb", "like Airbnb"), not "we would like…".
   { pattern: comparison, question: "Which parts of that reference should we use as inspiration?" },
   { pattern: /\b(?:soon|urgent(?:ly)?|fast)\b/i, question: "What date do you need this delivered by?" },
-  { pattern: /\b(?:clean|sleek|nice|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
+  // "Payment would be nice" is about whether it's needed, not about the look.
+  { pattern: /\b(?:would|will|could)\s+be\s+(?:nice|good|great|helpful|a plus)\b|\bnice[- ]to[- ]have\b|\boptional\b/i, question: "Is this a must-have for the first version, or optional?" },
+  { pattern: /\b(?:clean|sleek|(?<!be\s)nice(?![- ]to[- ]have)|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
   // "Next month" gives no date to plan or quote against. Not when a day is given too ("by 15th next month").
   { pattern: /^(?![\s\S]*[0-9०-९൦-൯௦-௯])[\s\S]*?(?:\bnext\s+(?:month|week)\b|\bagle\s+(?:mahine|hafte)\b|अगले\s+(?:महीने|हफ्ते|हफ़्ते|सप्ताह)|അടുത്ത\s+(?:മാസം|ആഴ്ച)|அடுத்த\s+(?:மாதம்|வாரம்))/i, question: "What exact date do you need this delivered by?", kind: "deadline" },
   { pattern: /\b(?:cheap|affordable|low[- ]cost)\b/i, question: "What budget range should we plan for?" },
@@ -273,9 +275,22 @@ function questionFor(point: BriefPoint, question: string): string {
   return `You mentioned “${point.quotedSpan.replace(/[.!?।]+$/, "")}”. ${asked}`;
 }
 
+/** Two items quoting the same words ("Online payment would be nice", "payment would be nice") need one question, not two. */
+function sameWords(a: string, b: string): boolean {
+  const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const [x, y] = [norm(a), norm(b)];
+  return Boolean(x && y) && (x.includes(y) || y.includes(x));
+}
+
 export function buildQuestions(points: BriefPoint[]): ClientQuestion[] {
+  const asked: BriefPoint[] = [];
   return points
     .filter((point) => point.label === "Unclear" || point.label === "Missing")
+    .filter((point) => {
+      if (point.label === "Unclear" && asked.some((other) => sameWords(other.quotedSpan, point.quotedSpan))) return false;
+      if (point.label === "Unclear") asked.push(point);
+      return true;
+    })
     .map((point) => {
       const decision = decisionChecklist.find((item) => item.category === point.category);
       const vague = vagueTerms.find(({ pattern }) => pattern.test(point.quotedSpan));

@@ -134,3 +134,14 @@ describe("answers that continue as a list", () => {
     expect(updated.find((point) => point.category === "deadline")?.quotedSpan).toBe("20 January");
   });
 });
+
+describe("a yoga studio's numbered reply", () => {
+  it("keeps 'A finished website … and pay' as the deliverable, and the whole of a two-sentence answer", () => {
+    const points = rulesOnlyAnalysis("Hi, I run a yoga studio. I want a website where people can see the class timetable and book a class. Online payment would be nice.").points;
+    const order = ["deliverable", "integration"] as BriefPoint["category"][];
+    const reply = "1. A finished website where people can see the timetable, book a class and pay.\n2. Yes, online payment is a must, through Razorpay with UPI. Card payments too.";
+    const updated = mergeClientReply(points, reply, order);
+    expect(updated.find((point) => point.category === "deliverable")?.quotedSpan).toMatch(/^A finished website/);
+    expect(updated.find((point) => point.category === "integration")?.quotedSpan).toBe("Yes, online payment is a must, through Razorpay with UPI. Card payments too.");
+  });
+});

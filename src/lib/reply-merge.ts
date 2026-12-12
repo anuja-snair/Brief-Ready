@@ -51,7 +51,8 @@ const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
   style: /\b(?:brand colou?rs?|our logo|brand guidelines?|style guide|looks? like|similar to|inspired by|design references?|colou?rs?|colou?r (?:scheme|theme|palette)s?|themes?|shades|palette|fonts?|look and feel|layout)\b/i,
   feature: /\b(?:login|sign[- ]?up|register|registration|gallery|ordering|order online|search|dashboard|booking|reviews?|cart|newsletter)\b/i,
   goal: /\b(?:goal|purpose|aim)\b/i,
-  deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b/i,
+  // "A finished website where people can book and pay" names what is delivered, even though it mentions paying.
+  deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b|^\s*(?:an?|the|one)\s+(?:(?:finished|working|complete|completed|live|fully working|ready|responsive|simple|new)\s+)*(?:website|web ?app|mobile app|app|site|online store|store|portal)\b/i,
   language: /\b(?:english|hindi|malayalam|tamil|bilingual)\b|अंग्रेज़ी|अंग्रेजी|हिंदी|हिन्दी|ഇംഗ്ലീഷ്|മലയാളം|മലയാളത്തിൽ|ஆங்கிலம்|தமிழ்|தமிழில்/i,
 };
 
@@ -197,12 +198,27 @@ export function categoryForNumbered(clause: Clause, questionCategories: PointCat
   return fits.length === 1 ? fits[0] : byNumber;
 }
 
+/**
+ * The client's whole answer under one number for this item: "4. Yes, a must. Through Razorpay."
+ * is one answer, not just its first sentence.
+ */
+function numberedAnswer(clauses: (Clause & { target?: PointCategory })[], category: PointCategory, reply: string): Clause | undefined {
+  const first = clauses.find((item) => item.number !== undefined && item.target === category);
+  if (!first) return undefined;
+  const same = clauses.filter((item) => item.number === first.number && item.target === category);
+  if (same.length < 2 || first.value) return first;
+  const start = reply.indexOf(same[0].quote);
+  const lastQuote = same[same.length - 1].quote;
+  const end = reply.indexOf(lastQuote, start) + lastQuote.length;
+  return start >= 0 && end > start ? { ...first, quote: reply.slice(start, end) } : first;
+}
+
 export function mergeClientReply(points: BriefPoint[], reply: string, questionCategories: PointCategory[] = []): BriefPoint[] {
   const clauses = parseReply(reply).map((clause) => ({ ...clause, target: categoryForNumbered(clause, questionCategories) }));
   const updated = points.map((point) => {
     if (point.label !== "Missing" && point.label !== "Unclear") return point;
     const clause =
-      clauses.find((item) => item.number !== undefined && item.target === point.category)
+      numberedAnswer(clauses, point.category, reply)
       ?? clauses.find((item) => item.number === undefined && item.label === point.category)
       ?? clauses.find((item) => item.number === undefined && item.label === undefined && plainMatch(point.category, item.quote));
     if (!clause || !reply.includes(clause.quote)) return point;

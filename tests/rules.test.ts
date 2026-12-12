@@ -90,3 +90,20 @@ describe("rules-only analysis", () => {
     expect(scope?.source).toBe("client reply");
   });
 });
+describe("'would be nice' and repeated quotes", () => {
+  it("asks whether a nice-to-have is needed, not for design references, and only once", async () => {
+    const { buildQuestions, flagVagueTerms } = await import("../src/lib/rules");
+    const base = { rationale: "", source: "request", verified: false } as const;
+    const points = flagVagueTerms([
+      { ...base, id: "a", point: "Online payment", category: "integration", label: "Confirmed", quotedSpan: "Online payment would be nice", editedValue: "Online payment" },
+      { ...base, id: "b", point: "Payment", category: "feature", label: "Confirmed", quotedSpan: "payment would be nice", editedValue: "Payment" },
+      { ...base, id: "c", point: "Calm look", category: "style", label: "Confirmed", quotedSpan: "nice and calm", editedValue: "Calm look" },
+    ] as never);
+    const questions = buildQuestions(points);
+    const prompts = questions.map((question) => question.prompt).join("\n");
+    expect(prompts).toContain("must-have for the first version, or optional?");
+    expect(prompts.match(/would be nice/g)?.length).toBe(1);
+    expect(points.find((point) => point.id === "c")?.label).toBe("Unclear");
+    expect(prompts).not.toMatch(/would be nice”\. Could you share/);
+  });
+});

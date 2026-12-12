@@ -539,7 +539,7 @@ export default function Home() {
             <li><strong>With Google:</strong> your briefs are saved in a private account that only you can see, on any device.</li>
             <li><strong>As a guest:</strong> your briefs stay in this browser only. You can sign in later and move them into your account.</li>
           </ul>
-          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> We only use your Google name and email to keep your briefs private to you.</p>
+          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> We only use your Google name and email to keep your briefs private to you. <a href="/privacy">Privacy</a></p>
         </section>
         <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
       </main>
@@ -759,7 +759,7 @@ export default function Home() {
         </div>}
       </section>}
 
-      <footer className="foot no-print">No quote, no claim. Every stated point keeps the client&apos;s own words.</footer>
+      <footer className="foot no-print">No quote, no claim. Every stated point keeps the client&apos;s own words. <a href="/privacy">Privacy</a></footer>
       <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
     </main>
   );

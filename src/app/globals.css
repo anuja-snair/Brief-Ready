@@ -222,6 +222,19 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .welcome-wait { padding-top: var(--s6); }
 @media (max-width: 640px) { .welcome-actions .button { width: 100%; justify-content: center; } .welcome-body { padding-top: var(--s4); } }
 
+/* ---- Privacy page ---- */
+.legal .bar { grid-template-columns: 1fr; }
+.legal .brand { color: inherit; text-decoration: none; }
+.legal article { max-width: 640px; }
+.legal h2 { margin-top: var(--s4); margin-bottom: var(--s1); font-size: 20px; }
+.legal p, .legal li { color: var(--ink-soft); }
+.legal p + p { margin-top: var(--s1); }
+.legal ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; list-style: disc; }
+.legal article a, .foot a, .welcome a { color: var(--action); text-decoration: underline; text-underline-offset: 3px; }
+.legal .lede { margin-top: var(--s2); }
+.legal .fine { margin-top: var(--s1); }
+.legal-back { margin-top: var(--s5); }
+
 /* ---- Footer and toast ---- */
 .foot { margin-top: var(--s6); color: var(--muted); font-size: 14px; text-align: center; }
 .toast { position: fixed; left: 50%; bottom: var(--s3); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; padding: 12px var(--s3); border-radius: 999px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; transition: opacity .2s ease, transform .2s ease; }

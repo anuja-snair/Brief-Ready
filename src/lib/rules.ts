@@ -10,7 +10,8 @@ import type {
 
 const comparison = /\b(?:looks?|feels?|something|exactly)\s+like\s+[^,.!?]+|\bsimilar\s+to\s+[^,.!?]+|\binspired\s+by\s+[^,.!?]+|\blike\s+(?:the\s+)?[A-Z][\w.-]+(?:\s+(?:app|site|website|store))?/;
 
-export const vagueTerms: { pattern: RegExp; question: string }[] = [
+// Hindi, Malayalam and Tamil words have no \b word boundaries in JavaScript, so those patterns match the word itself.
+export const vagueTerms: { pattern: RegExp; question: string; kind?: "deadline" | "style" | "budget" }[] = [
   { pattern: /\bmodern\b/i, question: "Could you share 2-3 visual references for ‘modern’?" },
   { pattern: /\bquickly\b/i, question: "What date do you need this delivered by?" },
   { pattern: /\basap\b/i, question: "What is the exact deadline?" },
@@ -22,7 +23,26 @@ export const vagueTerms: { pattern: RegExp; question: string }[] = [
   { pattern: /\b(?:clean|sleek|nice|attractive|beautiful|professional)\b/i, question: "Could you share 2-3 references that show the look you want?" },
   { pattern: /\b(?:cheap|affordable|low[- ]cost)\b/i, question: "What budget range should we plan for?" },
   { pattern: /\b(?:easy to use|intuitive)\b/i, question: "What should a user be able to do easily?" },
+  // Hinglish
+  { pattern: /\bjaldi(?:\s+se)?\b|\bturant\b|\bfatafat\b/i, question: "What date do you need this delivered by?", kind: "deadline" },
+  { pattern: /\b(?:simple|accha|achha|acha|badhiya|mast|sundar|modern)\s+(?:sa|si|type)\b/i, question: "Could you share 2-3 references that show the look you want?", kind: "style" },
+  { pattern: /\bsast[aie]\b|\bkam\s+(?:budget|paise|kharche)\b/i, question: "What budget range should we plan for?", kind: "budget" },
+  // Hindi
+  { pattern: /जल्दी|जल्द|फटाफट|तुरंत/, question: "What date do you need this delivered by?", kind: "deadline" },
+  { pattern: /मॉडर्न|आधुनिक|सिंपल|अच्छा सा|बढ़िया|सुंदर सा/, question: "Could you share 2-3 references that show the look you want?", kind: "style" },
+  { pattern: /सस्ता|सस्ते|कम बजट|कम खर्च/, question: "What budget range should we plan for?", kind: "budget" },
+  // Malayalam
+  { pattern: /പെട്ടെന്ന്|വേഗം|എത്രയും വേഗം|ഉടനെ/, question: "What date do you need this delivered by?", kind: "deadline" },
+  { pattern: /മോഡേൺ|സിമ്പിൾ|അടിപൊളി|നല്ല ഭംഗിയുള്ള/, question: "Could you share 2-3 references that show the look you want?", kind: "style" },
+  { pattern: /കുറഞ്ഞ ചെലവിൽ|കുറഞ്ഞ ബജറ്റിൽ/, question: "What budget range should we plan for?", kind: "budget" },
+  // Tamil
+  { pattern: /சீக்கிரம்|விரைவில்|உடனே|உடனடியாக/, question: "What date do you need this delivered by?", kind: "deadline" },
+  { pattern: /மாடர்ன்|சிம்பிள்|அழகான|நல்லா இருக்கணும்/, question: "Could you share 2-3 references that show the look you want?", kind: "style" },
+  { pattern: /குறைந்த செலவில்|மலிவான|குறைந்த பட்ஜெட்/, question: "What budget range should we plan for?", kind: "budget" },
 ];
+
+// Currency in any of the supported languages.
+const currency = /₹|\$|€|£|\b(?:rs\.?|inr|usd|eur|gbp|rupees?|rupaye|rupay[ae]?|dollars?)\b|रुपये|रुपए|रुपया|रू\.?|രൂപ|ரூபாய்|ரூ\./i;
 
 const designQuestion = "Could you share 2–3 websites or examples whose look you like?";
 
@@ -47,7 +67,7 @@ export function flagVagueTerms(points: BriefPoint[]): BriefPoint[] {
     const question = clarifyFor(point.category, point.quotedSpan);
     if (question) return { ...point, label: "Unclear", rationale: question };
     // "Budget 20k" names an amount but not the currency or what it covers.
-    if (point.category === "budget" && !/₹|\$|€|£|\b(?:rs\.?|inr|usd|eur|gbp|rupees?|dollars?)\b/i.test(point.quotedSpan)) {
+    if (point.category === "budget" && !currency.test(point.quotedSpan)) {
       return { ...point, label: "Unclear", rationale: "Currency and inclusions are not explicit." };
     }
     return point;
@@ -103,7 +123,7 @@ export function categoryFor(text: string): PointCategory {
 }
 
 export function rulesOnlyAnalysis(source: string): AnalysisResult {
-  const sentences = source.match(/[^.!?\n]+(?:[.!?]+|$)/g)?.map((item) => item.trim()).filter(Boolean) ?? [];
+  const sentences = source.match(/[^.!?।\n]+(?:[.!?।]+|$)/g)?.map((item) => item.trim()).filter(Boolean) ?? [];
   const modelPoints: ModelPoint[] = [];
   for (const sentence of sentences) {
     // Set whenever anything in this sentence is recognised, so a sentence that
@@ -131,7 +151,8 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     )?.[0]?.trim();
     if (goal) add("goal", goal);
 
-    const styleTerm = sentence.match(/\b(?:modern|simple|user[- ]friendly)\b/i)?.[0] ?? sentence.match(comparison)?.[0];
+    const localStyle = vagueTerms.find(({ kind, pattern }) => kind === "style" && pattern.test(sentence));
+    const styleTerm = sentence.match(/\b(?:modern|simple|user[- ]friendly)\b/i)?.[0] ?? sentence.match(comparison)?.[0] ?? (localStyle ? sentence.match(localStyle.pattern)?.[0] : undefined);
     if (styleTerm) add("style", styleTerm, clarifyFor("style", styleTerm) ?? designQuestion);
     else {
       const styleFact = sentence.match(/\b(?:brand guidelines|visual references|design system)\b[^.!?]*/i)?.[0];
@@ -140,13 +161,16 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
 
     const hasDate = Boolean(chrono.parseDate(sentence, new Date(), { forwardDate: true }));
     const dateQuote = sentence.match(/\b(?:by|before|on)\s+(?:\w+\s+){0,2}\d{1,2}(?:,?\s+\d{4})?|\b(?:deadline|due date|launch date)\s*[:is-]*\s*[^,.!?]+/i)?.[0];
-    const vagueDeadline = vagueTerms.find(({ pattern }) => /quickly|asap/i.test(pattern.source) && pattern.test(sentence));
+    const vagueDeadline = vagueTerms.find(({ pattern, kind }) => (kind === "deadline" || /quickly|asap/i.test(pattern.source)) && pattern.test(sentence));
     if (dateQuote && hasDate) add("deadline", dateQuote);
     else if (vagueDeadline) add("deadline", sentence.match(vagueDeadline.pattern)?.[0] ?? "", vagueDeadline.question);
 
-    const budgetQuote = sentence.match(/\b(?:budget|cost|price)\s*(?:is|of|:)?\s*(?:₹|rs\.?\s*)?[$₹]?[\d,.]+\s*[kK]?\b|\b(?:₹|\$)\s*[\d,.]+\s*[kK]?\b/i)?.[0];
+    const budgetQuote = sentence.match(/\b(?:budget|cost|price)\s*(?:is|of|:)?\s*(?:around|about|approx\.?|roughly|lagbhag|kareeb|max(?:imum)?)?\s*(?:₹|rs\.?\s*)?[$₹]?[\d,.]+\s*[kK]?\b|\b(?:₹|\$)\s*[\d,.]+\s*[kK]?\b/i)?.[0]
+      // "बजट 20 हज़ार", "ബജറ്റ് 20000 രൂപ", "பட்ஜெட் 15k", "budget 15k hai"
+      ?? sentence.match(/(?:बजट|ബജറ്റ്|பட்ஜெட்)\s*[^\d\n]{0,15}[\d,.]+\s*(?:k|K|ह(?:\u095B|\u091C\u093C?)ार|ആയിരം|ஆயிரம்)?\s*(?:रुपये|रुपए|രൂപ|ரூபாய்)?/)?.[0]
+      ?? sentence.match(/(?:₹|रू\.?|ரூ\.)\s*[\d,.]+|[\d,.]+\s*(?:ह(?:\u095B|\u091C\u093C?)ार|ആയിരം|ஆயிரம்)?\s*(?:रुपये|रुपए|രൂപ|ரூபாய்)/)?.[0];
     if (budgetQuote) {
-      const hasCurrency = /₹|\$|\b(?:rs\.?|inr|usd)\b/i.test(budgetQuote);
+      const hasCurrency = currency.test(budgetQuote);
       add("budget", budgetQuote, hasCurrency ? "" : "Currency and inclusions are not explicit.");
     }
 
@@ -154,11 +178,12 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
     if (scopeQuote) add("scope", scopeQuote);
     const contentQuote = sentence.match(/\b(?:client|we|i|they)(?:['’]ll|\s+will|\s+can)\s+(?:provide|supply|write|send|share|give)\s+[^,.!?]+|\b(?:content|copy|text|photos?|images?)\s+(?:provided|supplied)\s+by\s+[^,.!?]+/i)?.[0];
     if (contentQuote) add("content", contentQuote);
-    const platformQuote = sentence.match(/\b(?:website|web app|mobile app|ios|android|desktop|browser)\b/i)?.[0];
+    const platformQuote = sentence.match(/\b(?:website|web app|mobile app|ios|android|desktop|browser)\b/i)?.[0]
+      ?? sentence.match(/वेबसाइट|വെബ്സൈറ്റ്|இணையதளம்|வெப்சைட்|இணைய தளம்/)?.[0];
     if (platformQuote) add("platform", platformQuote);
     else {
       // "an app" on its own does not say web or mobile, so it stays Unclear.
-      const bareApp = sentence.match(/\bapp\b/i)?.[0];
+      const bareApp = sentence.match(/\bapp\b/i)?.[0] ?? sentence.match(/ऐप|ആപ്പ്|ஆப்/)?.[0];
       if (bareApp) add("platform", bareApp, "Is this a website, a web app or a mobile app?");
     }
     const integrationQuote = sentence.match(/\b(?:payments?|pay|paying|checkout|stripe|razorpay|upi|integrations?)\b[^,.!?]*/i)?.[0];
@@ -200,12 +225,13 @@ export function rulesOnlyAnalysis(source: string): AnalysisResult {
 /** Unclear items quote the client back, so the question shows we read their message. */
 function questionFor(point: BriefPoint, question: string): string {
   if (point.label !== "Unclear" || !point.quotedSpan) return question;
+  if (point.needsMeaning) return `You wrote “${point.quotedSpan.replace(/[.!?।]+$/, "")}”. Could you tell me a bit more about what you mean?`;
   const asked = point.category === "budget" && !vagueTerms.some(({ pattern }) => pattern.test(point.quotedSpan))
     ? "Which currency is that, and what should it include?"
     : point.category === "style" && !comparison.test(point.quotedSpan)
       ? designQuestion
       : question;
-  return `You mentioned “${point.quotedSpan.replace(/[.!?]+$/, "")}”. ${asked}`;
+  return `You mentioned “${point.quotedSpan.replace(/[.!?।]+$/, "")}”. ${asked}`;
 }
 
 export function buildQuestions(points: BriefPoint[]): ClientQuestion[] {

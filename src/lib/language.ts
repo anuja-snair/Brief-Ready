@@ -1,0 +1,206 @@
+import type { BriefPoint, PointCategory } from "./types";
+
+/**
+ * Requests in Indian languages. BriefReady always writes the brief in English for the
+ * user, but keeps every quote in the client's own words and script, and can write the
+ * client questions in the client's language. All client-language text here is fixed,
+ * hand-written wording (no live machine translation), so nothing is guessed.
+ */
+
+export const clientLanguages = ["en", "hi", "hinglish", "ml", "ta"] as const;
+export type ClientLanguage = (typeof clientLanguages)[number];
+
+export const languageName: Record<ClientLanguage, string> = {
+  en: "English",
+  hi: "Hindi",
+  hinglish: "Hinglish",
+  ml: "Malayalam",
+  ta: "Tamil",
+};
+
+const scripts: [ClientLanguage, RegExp][] = [
+  ["hi", /[ऀ-ॿ]/g],
+  ["ml", /[ഀ-ൿ]/g],
+  ["ta", /[஀-௿]/g],
+];
+
+// Common Hindi words written in English letters. Two or more mark a message as Hinglish.
+const hinglishWords = /\b(?:hai|hain|chahiye|chahte|mujhe|humein|hume|hamein|hamara|hamari|mera|meri|apna|apni|aapka|aapki|karna|karni|karo|kar|kijiye|dena|dijiye|ke liye|wala|wali|nahi|nahin|kya|aur|bhi|thoda|jaldi|accha|achha|bahut|abhi|matlab|toh|lekin|par|se|ka|ki|ko|mein|hoga|hogi|chalega|bhai|yaar|sa)\b/gi;
+
+export function detectLanguage(text: string): ClientLanguage {
+  const letters = (text.match(/\p{L}/gu) ?? []).length || 1;
+  for (const [language, pattern] of scripts) {
+    if ((text.match(pattern) ?? []).length / letters > 0.2) return language;
+  }
+  const words = text.split(/\s+/).filter(Boolean).length || 1;
+  const hinglish = (text.match(hinglishWords) ?? []).length;
+  return hinglish >= 2 && hinglish / words >= 0.12 ? "hinglish" : "en";
+}
+
+export function isClientLanguage(value: unknown): value is ClientLanguage {
+  return typeof value === "string" && (clientLanguages as readonly string[]).includes(value);
+}
+
+/** Hindi, Malayalam and Tamil digits read as 0–9, for numbered replies such as "१. …". */
+export function toAsciiDigits(text: string): string {
+  return text.replace(/[०-९൦-൯௦-௯]/g, (digit) => {
+    const code = digit.charCodeAt(0);
+    const base = code >= 0x0BE6 && code <= 0x0BEF ? 0x0BE6 : code >= 0x0D66 ? 0x0D66 : 0x0966;
+    return String(code - base);
+  });
+}
+
+interface Wording {
+  titles: Partial<Record<PointCategory, string>>;
+  questions: Partial<Record<PointCategory, string>>;
+  budgetCurrency: string;
+  mentioned: (quote: string) => string;
+  meaning: (quote: string) => string;
+  greeting: string;
+  soFar: string;
+  intro: string;
+  replyHint: string;
+  subject: string;
+  emailGreeting: string;
+  signOff: string;
+}
+
+export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
+  hi: {
+    titles: {
+      goal: "प्रोजेक्ट का उद्देश्य", deliverable: "क्या देना है", scope: "पेज या स्क्रीन", feature: "मुख्य फीचर",
+      style: "डिज़ाइन", content: "कंटेंट कौन देगा", deadline: "डेडलाइन", budget: "बजट", platform: "प्लेटफ़ॉर्म",
+      integration: "पेमेंट और इंटीग्रेशन", domain: "डोमेन और होस्टिंग", acceptance: "काम पूरा कब माना जाएगा",
+    },
+    questions: {
+      goal: "इस प्रोजेक्ट से आप सबसे ज़्यादा क्या हासिल करना चाहते हैं?",
+      deliverable: "आपको आख़िर में ठीक-ठीक क्या चाहिए?",
+      scope: "कौन-कौन से पेज या स्क्रीन चाहिए?",
+      feature: "कौन-से फीचर ज़रूर होने चाहिए?",
+      style: "क्या आप 2-3 वेबसाइट या उदाहरण भेज सकते हैं जिनका लुक आपको पसंद है?",
+      content: "टेक्स्ट, फ़ोटो और बाकी कंटेंट कौन देगा?",
+      deadline: "आपको यह किस तारीख तक चाहिए?",
+      budget: "आपका बजट कितना है, और उसमें क्या-क्या शामिल होना चाहिए?",
+      platform: "यह वेबसाइट होनी चाहिए, वेब ऐप या मोबाइल ऐप?",
+      integration: "क्या ऑनलाइन पेमेंट या कोई और इंटीग्रेशन चाहिए?",
+      domain: "डोमेन और होस्टिंग कौन संभालेगा?",
+      acceptance: "किस बात से आप मानेंगे कि काम पूरा हो गया?",
+    },
+    budgetCurrency: "यह किस करेंसी में है, और इसमें क्या-क्या शामिल है?",
+    mentioned: (quote) => `आपने लिखा “${quote}”।`,
+    meaning: (quote) => `आपने लिखा “${quote}”। क्या आप थोड़ा और बता सकते हैं कि इससे आपका क्या मतलब है?`,
+    greeting: "नमस्ते! अपने प्रोजेक्ट की जानकारी भेजने के लिए धन्यवाद।",
+    soFar: "अब तक मैंने यह समझा है:",
+    intro: "कोटेशन और टाइमलाइन भेजने से पहले, क्या आप इन कुछ सवालों के जवाब दे सकते हैं?",
+    replyHint: "आप सवाल का नंबर लिखकर जवाब दे सकते हैं। धन्यवाद!",
+    subject: "आपके प्रोजेक्ट के बारे में कुछ सवाल",
+    emailGreeting: "नमस्ते,",
+    signOff: "धन्यवाद,\n[आपका नाम]",
+  },
+  hinglish: {
+    titles: {
+      goal: "Project ka goal", deliverable: "Kya deliver karna hai", scope: "Pages ya screens", feature: "Main features",
+      style: "Design ka look", content: "Content kaun dega", deadline: "Deadline", budget: "Budget", platform: "Platform",
+      integration: "Payment aur integrations", domain: "Domain aur hosting", acceptance: "Kaam complete kab maana jayega",
+    },
+    questions: {
+      goal: "Is project se aap sabse zyada kya chahte hain?",
+      deliverable: "Aapko end mein exactly kya chahiye?",
+      scope: "Kaun-kaun se pages ya screens chahiye?",
+      feature: "Kaun-se features zaroor hone chahiye?",
+      style: "Kya aap 2-3 websites ya examples bhej sakte hain jinka look aapko pasand hai?",
+      content: "Text, photos aur baaki content kaun dega?",
+      deadline: "Aapko yeh kis date tak chahiye?",
+      budget: "Aapka budget kitna hai, aur usme kya-kya include hona chahiye?",
+      platform: "Yeh website honi chahiye, web app ya mobile app?",
+      integration: "Kya online payment ya koi aur integration chahiye?",
+      domain: "Domain aur hosting kaun handle karega?",
+      acceptance: "Kis baat se aap maanenge ki kaam complete ho gaya?",
+    },
+    budgetCurrency: "Yeh kis currency mein hai, aur isme kya-kya include hai?",
+    mentioned: (quote) => `Aapne likha “${quote}”.`,
+    meaning: (quote) => `Aapne likha “${quote}”. Kya aap thoda aur bata sakte hain ki iska matlab kya hai?`,
+    greeting: "Hi! Apne project ki details bhejne ke liye thank you.",
+    soFar: "Ab tak maine yeh samjha hai:",
+    intro: "Quote aur timeline bhejne se pehle, kya aap in kuch sawaalon ka jawaab de sakte hain?",
+    replyHint: "Aap sawaal ka number likhkar jawaab de sakte hain. Thank you!",
+    subject: "Aapke project ke baare mein kuch sawaal",
+    emailGreeting: "Hi,",
+    signOff: "Thank you,\n[Aapka naam]",
+  },
+  ml: {
+    titles: {
+      goal: "പ്രോജക്റ്റിന്റെ ലക്ഷ്യം", deliverable: "നൽകേണ്ടത്", scope: "പേജുകൾ / സ്ക്രീനുകൾ", feature: "പ്രധാന ഫീച്ചറുകൾ",
+      style: "ഡിസൈൻ", content: "കണ്ടന്റ് ആര് നൽകും", deadline: "ഡെഡ്‌ലൈൻ", budget: "ബജറ്റ്", platform: "പ്ലാറ്റ്‌ഫോം",
+      integration: "പേയ്‌മെന്റും ഇന്റഗ്രേഷനുകളും", domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും", acceptance: "ജോലി പൂർത്തിയായി എന്ന് എപ്പോൾ കണക്കാക്കും",
+    },
+    questions: {
+      goal: "ഈ പ്രോജക്റ്റിലൂടെ പ്രധാനമായും എന്താണ് നേടാൻ ആഗ്രഹിക്കുന്നത്?",
+      deliverable: "അവസാനം കൃത്യമായി എന്താണ് വേണ്ടത്?",
+      scope: "ഏതൊക്കെ പേജുകളോ സ്ക്രീനുകളോ വേണം?",
+      feature: "ഏതൊക്കെ ഫീച്ചറുകൾ നിർബന്ധമായും വേണം?",
+      style: "നിങ്ങൾക്ക് ഇഷ്ടപ്പെട്ട ലുക്കുള്ള 2-3 വെബ്സൈറ്റുകളോ ഉദാഹരണങ്ങളോ അയയ്ക്കാമോ?",
+      content: "ടെക്സ്റ്റ്, ഫോട്ടോകൾ, മറ്റ് കണ്ടന്റ് എന്നിവ ആര് നൽകും?",
+      deadline: "ഏത് തീയതിക്കുള്ളിലാണ് ഇത് വേണ്ടത്?",
+      budget: "ബജറ്റ് എത്രയാണ്, അതിൽ എന്തൊക്കെ ഉൾപ്പെടണം?",
+      platform: "ഇത് വെബ്സൈറ്റോ വെബ് ആപ്പോ മൊബൈൽ ആപ്പോ ആകണം?",
+      integration: "ഓൺലൈൻ പേയ്‌മെന്റോ മറ്റ് ഇന്റഗ്രേഷനുകളോ വേണോ?",
+      domain: "ഡൊമെയ്നും ഹോസ്റ്റിംഗും ആര് കൈകാര്യം ചെയ്യും?",
+      acceptance: "എന്ത് കണ്ടാലാണ് ജോലി പൂർത്തിയായി എന്ന് നിങ്ങൾ കണക്കാക്കുക?",
+    },
+    budgetCurrency: "ഇത് ഏത് കറൻസിയിലാണ്, അതിൽ എന്തൊക്കെ ഉൾപ്പെടുന്നു?",
+    mentioned: (quote) => `നിങ്ങൾ എഴുതിയത് “${quote}” എന്നാണ്.`,
+    meaning: (quote) => `നിങ്ങൾ എഴുതിയത് “${quote}” എന്നാണ്. ഇതുകൊണ്ട് എന്താണ് ഉദ്ദേശിക്കുന്നതെന്ന് കുറച്ചുകൂടി വിശദമാക്കാമോ?`,
+    greeting: "നമസ്കാരം! നിങ്ങളുടെ പ്രോജക്റ്റിന്റെ വിവരങ്ങൾ അയച്ചതിന് നന്ദി.",
+    soFar: "ഇതുവരെ ഞാൻ മനസ്സിലാക്കിയത്:",
+    intro: "ക്വോട്ടും സമയക്രമവും അയയ്ക്കുന്നതിന് മുമ്പ്, ഈ ചില ചോദ്യങ്ങൾക്ക് മറുപടി തരാമോ?",
+    replyHint: "ചോദ്യത്തിന്റെ നമ്പർ എഴുതി മറുപടി നൽകിയാൽ മതി. നന്ദി!",
+    subject: "നിങ്ങളുടെ പ്രോജക്റ്റിനെക്കുറിച്ച് ചില ചോദ്യങ്ങൾ",
+    emailGreeting: "നമസ്കാരം,",
+    signOff: "നന്ദി,\n[നിങ്ങളുടെ പേര്]",
+  },
+  ta: {
+    titles: {
+      goal: "திட்டத்தின் நோக்கம்", deliverable: "வழங்க வேண்டியவை", scope: "பக்கங்கள் / திரைகள்", feature: "முக்கிய அம்சங்கள்",
+      style: "வடிவமைப்பு", content: "உள்ளடக்கத்தை யார் தருவார்கள்", deadline: "காலக்கெடு", budget: "பட்ஜெட்", platform: "தளம்",
+      integration: "பணம் செலுத்துதல் மற்றும் இணைப்புகள்", domain: "டொமைன் மற்றும் ஹோஸ்டிங்", acceptance: "வேலை முடிந்ததாக எப்போது கருதப்படும்",
+    },
+    questions: {
+      goal: "இந்தத் திட்டத்தின் மூலம் முக்கியமாக என்ன அடைய விரும்புகிறீர்கள்?",
+      deliverable: "இறுதியில் உங்களுக்கு சரியாக என்ன வேண்டும்?",
+      scope: "எந்தெந்தப் பக்கங்கள் அல்லது திரைகள் வேண்டும்?",
+      feature: "எந்த அம்சங்கள் கட்டாயம் இருக்க வேண்டும்?",
+      style: "உங்களுக்குப் பிடித்த தோற்றம் உள்ள 2-3 இணையதளங்கள் அல்லது உதாரணங்களை அனுப்ப முடியுமா?",
+      content: "உரை, புகைப்படங்கள் மற்றும் பிற உள்ளடக்கத்தை யார் தருவார்கள்?",
+      deadline: "இது எந்தத் தேதிக்குள் வேண்டும்?",
+      budget: "உங்கள் பட்ஜெட் எவ்வளவு, அதில் என்னென்ன சேர்க்கப்பட வேண்டும்?",
+      platform: "இது இணையதளமா, வெப் ஆப்பா, அல்லது மொபைல் ஆப்பா?",
+      integration: "ஆன்லைன் பணம் செலுத்துதல் அல்லது வேறு இணைப்புகள் தேவையா?",
+      domain: "டொமைன் மற்றும் ஹோஸ்டிங்கை யார் கவனிப்பார்கள்?",
+      acceptance: "எதைப் பார்த்தால் வேலை முடிந்ததாக நீங்கள் கருதுவீர்கள்?",
+    },
+    budgetCurrency: "இது எந்த நாணயத்தில், அதில் என்னென்ன அடங்கும்?",
+    mentioned: (quote) => `நீங்கள் “${quote}” என்று குறிப்பிட்டீர்கள்.`,
+    meaning: (quote) => `நீங்கள் “${quote}” என்று குறிப்பிட்டீர்கள். இதன் மூலம் நீங்கள் என்ன சொல்ல வருகிறீர்கள் என்று இன்னும் கொஞ்சம் விளக்க முடியுமா?`,
+    greeting: "வணக்கம்! உங்கள் திட்டத்தின் விவரங்களை அனுப்பியதற்கு நன்றி.",
+    soFar: "இதுவரை நான் புரிந்துகொண்டது:",
+    intro: "விலை மதிப்பீடும் கால அட்டவணையும் அனுப்புவதற்கு முன், இந்தச் சில கேள்விகளுக்குப் பதில் சொல்ல முடியுமா?",
+    replyHint: "கேள்வியின் எண்ணைக் குறிப்பிட்டு பதில் அனுப்பலாம். நன்றி!",
+    subject: "உங்கள் திட்டம் குறித்து சில கேள்விகள்",
+    emailGreeting: "வணக்கம்,",
+    signOff: "நன்றி,\n[உங்கள் பெயர்]",
+  },
+};
+
+const trimQuote = (quote: string) => quote.trim().replace(/[.!?।]+$/, "");
+
+/** One client question in the client's language, quoting their own words where something was vague. */
+export function localQuestion(point: BriefPoint, language: Exclude<ClientLanguage, "en">): string {
+  const words = wording[language];
+  const quote = trimQuote(point.quotedSpan);
+  if (point.needsMeaning && quote) return words.meaning(quote);
+  const question = point.category === "budget" && point.label === "Unclear" && quote
+    ? words.budgetCurrency
+    : words.questions[point.category] ?? words.questions.goal ?? "";
+  return point.label === "Unclear" && quote ? `${words.mentioned(quote)} ${question}` : question;
+}

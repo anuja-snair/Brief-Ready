@@ -4,9 +4,27 @@ export function verifyModelPoints(
   candidates: ModelPoint[],
   source: string,
 ): BriefPoint[] {
+  // Hindi, Malayalam and Tamil text can be encoded in more than one way; compare a single form.
+  const text = source.normalize("NFC");
   return candidates.map((candidate, index) => {
-    const hasExactQuote =
-      candidate.quotedSpan.length > 0 && source.includes(candidate.quotedSpan);
+    const quote = candidate.quotedSpan.normalize("NFC");
+    const hasExactQuote = quote.length > 0 && text.includes(quote);
+    // Not sure what the client meant: never guess. Keep their words and ask them.
+    if (candidate.unsure && hasExactQuote && candidate.label !== "Missing") {
+      return {
+        id: `point-${index}-${candidate.category}`,
+        point: candidate.point,
+        category: candidate.category,
+        label: "Unclear" as const,
+        quotedSpan: quote,
+        source: "request" as const,
+        rationale: "Not sure what the client means here, so they are asked to explain.",
+        impact: impactFor(candidate.category),
+        verified: false,
+        editedValue: candidate.point,
+        needsMeaning: true,
+      };
+    }
     const label =
       candidate.label === "Assumed"
         ? "Assumed"
@@ -21,7 +39,7 @@ export function verifyModelPoints(
       point: candidate.point,
       category: candidate.category,
       label,
-      quotedSpan: hasExactQuote ? candidate.quotedSpan : "",
+      quotedSpan: hasExactQuote ? quote : "",
       source: "request",
       rationale:
         label === "Unclear" && candidate.label === "Confirmed"

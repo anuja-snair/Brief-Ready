@@ -1,5 +1,6 @@
 import { decisionChecklist } from "./rules";
 import type { BriefPoint, ClientQuestion, PointCategory } from "./types";
+import { localQuestion, wording, type ClientLanguage } from "./language";
 
 /** The brief is grouped the way a client reads a quote. */
 export const briefSections: { title: string; categories: PointCategory[] }[] = [
@@ -39,7 +40,34 @@ function understoodSoFar(points: BriefPoint[]): string[] {
     .map((item) => `${item.title}: ${item.values.join(", ")}`);
 }
 
-export function questionsMessage(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email"): string {
+/**
+ * The client's questions in their own language. Fixed wording only, with the client's
+ * own words quoted back, so nothing is machine-translated or guessed.
+ */
+function localQuestionsMessage(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email", language: Exclude<ClientLanguage, "en">): string {
+  const words = wording[language];
+  const known = decisionChecklist
+    .map((item) => ({
+      title: words.titles[item.category] ?? item.title,
+      values: points
+        .filter((point) => point.category === item.category && point.label === "Confirmed")
+        // Show what the client actually wrote rather than the English summary.
+        .map((point) => (point.quotedSpan || point.editedValue || point.point).trim().replace(/[.!?।]+$/, "")),
+    }))
+    .filter((item) => item.values.length)
+    .map((item) => `${item.title}: ${item.values.join(", ")}`);
+  const asked = questions.map((question, index) => {
+    const point = points.find((item) => item.id === question.pointId);
+    return `${index + 1}. ${point ? localQuestion(point, language) : question.prompt}`;
+  });
+  if (format === "whatsapp") {
+    return [words.greeting, ...(known.length ? ["", words.soFar, ...known.map((line) => `• ${line}`)] : []), "", words.intro, "", ...asked, "", words.replyHint].join("\n");
+  }
+  return [`Subject: ${words.subject}`, "", words.emailGreeting, "", words.greeting, ...(known.length ? ["", words.soFar, ...known.map((line) => `- ${line}`)] : []), "", words.intro, "", ...asked, "", words.replyHint, "", words.signOff].join("\n");
+}
+
+export function questionsMessage(points: BriefPoint[], questions: ClientQuestion[], format: "whatsapp" | "email", language: ClientLanguage = "en"): string {
+  if (language !== "en") return localQuestionsMessage(points, questions, format, language);
   const known = understoodSoFar(points);
   if (format === "whatsapp") {
     return [

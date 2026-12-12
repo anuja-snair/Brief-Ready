@@ -26,6 +26,7 @@ import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
 import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
+import { clientLanguages, detectLanguage, isClientLanguage, languageName, type ClientLanguage } from "@/lib/language";
 import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
 
@@ -79,6 +80,8 @@ export default function Home() {
   const [compareA, setCompareA] = useState<number | null>(null);
   const [compareB, setCompareB] = useState<number | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<number | null>(null);
+  // Which language the client questions are copied in; defaults to the language the client wrote in.
+  const [messageChoice, setMessageChoice] = useState<ClientLanguage | null>(null);
   const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
   const [helperAnswer, setHelperAnswer] = useState("");
@@ -226,6 +229,7 @@ export default function Home() {
     // Briefs saved before version history start with their current state as version 1.
     setVersions(brief.versions.length ? brief.versions : brief.result ? addVersion([], brief.result.points, "review", "", brief.updatedAt) : []);
     setConfirmRestore(null);
+    setMessageChoice(null);
     setCurrentId(brief.id);
     setNotice("");
     setReplyNotice("");
@@ -249,6 +253,8 @@ export default function Home() {
   }
 
   const points = result?.points ?? [];
+  const clientLanguage: ClientLanguage = result?.language ?? "en";
+  const messageLanguage: ClientLanguage = messageChoice ?? clientLanguage;
   const questions = useMemo(() => buildQuestions(points), [points]);
   const assumptions = points.filter((point) => point.label === "Assumed");
   const unresolvedCount = points.filter((point) => point.label === "Missing" || point.label === "Unclear").length;
@@ -268,9 +274,14 @@ export default function Home() {
     setLoading(true);
     setError("");
     setNotice("");
+    // Indian-language text can be encoded in more than one way; one form keeps quotes matching exactly.
+    const text = requestText.normalize("NFC");
+    if (text !== requestText) setRequestText(text);
+    const language = detectLanguage(text);
+    const languageNote = language === "en" ? "" : ` Written in ${languageName[language]}: the brief is in English and quotes keep the client's own words.`;
     // A changed request is a new brief: never overwrite the one that was open.
     const openSaved = history.find((item) => item.id === currentId);
-    const sameBrief = Boolean(currentId) && (!openSaved || openSaved.requestText === requestText);
+    const sameBrief = Boolean(currentId) && (!openSaved || openSaved.requestText.normalize("NFC") === text);
     const briefId = sameBrief && currentId ? currentId : newBriefId();
     if (!sameBrief) {
       setReplyHistory([]);
@@ -281,17 +292,20 @@ export default function Home() {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: requestText }),
+        body: JSON.stringify({ text }),
       });
       if (!response.ok) throw new Error("Analysis service is unavailable. Showing a rules-only review instead.");
-      const next = await response.json() as AnalysisResult;
+      const reply = await response.json() as AnalysisResult;
+      const next = { ...reply, language: isClientLanguage(reply.language) ? reply.language : language };
       setResult(next);
       recordReview(next.points);
       setCurrentId(briefId);
       setStep(2);
-      setNotice(next.usedFallback ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.` : "Every stated point passed the quote check.");
+      setNotice(next.usedFallback
+        ? `Reviewed with the built-in rules only, because ${next.fallbackReason ?? "the AI service was unavailable"}.${language === "en" ? "" : " The built-in rules only read part of a request that isn't in English, so ask the client about anything marked missing."}`
+        : `Every stated point passed the quote check.${languageNote}`);
     } catch (reason) {
-      const fallback = rulesOnlyAnalysis(requestText);
+      const fallback = { ...rulesOnlyAnalysis(text), language };
       setResult(fallback);
       recordReview(fallback.points);
       setCurrentId(briefId);
@@ -387,10 +401,11 @@ export default function Home() {
   }
 
   async function copyQuestions(format: "email" | "whatsapp") {
-    await copyText(questionsMessage(points, questions, format));
+    await copyText(questionsMessage(points, questions, format, messageLanguage));
     const order = questions.map((question) => points.find((point) => point.id === question.pointId)?.category ?? "other");
     setResult((current) => current ? { ...current, sentOrder: order } : current);
-    setCopied(format === "email" ? "Email copied, ready to paste" : "WhatsApp message copied, ready to paste");
+    const inLanguage = messageLanguage === "en" ? "" : ` in ${languageName[messageLanguage]}`;
+    setCopied(format === "email" ? `Email copied${inLanguage}, ready to paste` : `WhatsApp message copied${inLanguage}, ready to paste`);
   }
 
   async function exportBrief(format: "markdown" | "email" | "whatsapp") {
@@ -449,6 +464,7 @@ export default function Home() {
     setReplyHistory([]);
     setVersions([]);
     setConfirmRestore(null);
+    setMessageChoice(null);
     if (!keepView || view === "versions") setView("steps");
     setStep(1);
     setRequestText("");
@@ -704,6 +720,16 @@ export default function Home() {
           {assumptions.length > 0 && <li><span className="swatch swatch-assumed" />{assumptions.length} suggested</li>}
         </ul>
         {notice && <p className="notice">{notice}</p>}
+        <p className="language-line">
+          <label htmlFor="client-language">Client&apos;s language</label>
+          <select id="client-language" value={clientLanguage} onChange={(event) => {
+            const value = event.target.value;
+            if (isClientLanguage(value)) { setResult((current) => current ? { ...current, language: value } : current); setMessageChoice(null); }
+          }}>
+            {clientLanguages.map((code) => <option key={code} value={code}>{languageName[code]}</option>)}
+          </select>
+          {clientLanguage !== "en" && <span>The brief is in English. Quotes keep the client&apos;s own words, and you can send the questions in {languageName[clientLanguage]}.</span>}
+        </p>
 
         {openPoints.length > 0 && <section className="block">
           <h2>Needs an answer <span className="count">{openPoints.length}</span></h2>
@@ -739,6 +765,16 @@ export default function Home() {
           {questions.length ? <ol className="questions">
             {questions.map((question) => <li key={question.id}><strong>{question.prompt}</strong><span>{question.whyWeAsk}</span></li>)}
           </ol> : <p className="all-clear"><CheckCircle2 size={17} aria-hidden="true" /> No open questions. Everything has an answer.</p>}
+          {clientLanguage !== "en" && questions.length > 0 && <div className="message-language">
+            <span id="message-language-label">Send the questions in</span>
+            <div className="segmented" role="group" aria-labelledby="message-language-label">
+              {[clientLanguage, "en" as const].map((code) => <button key={code} className={messageLanguage === code ? "is-on" : ""} aria-pressed={messageLanguage === code} onClick={() => setMessageChoice(code)}>{languageName[code]}</button>)}
+            </div>
+            {messageLanguage !== "en" && <details className="message-preview">
+              <summary>Preview the message in {languageName[messageLanguage]}</summary>
+              <pre lang={messageLanguage === "hinglish" ? "hi-Latn" : messageLanguage}>{questionsMessage(points, questions, "whatsapp", messageLanguage)}</pre>
+            </details>}
+          </div>}
           <div className="card-actions">
             <button className="button button-primary" onClick={() => copyQuestions("whatsapp")} disabled={!questions.length}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>
             <button className="button button-ghost" onClick={() => copyQuestions("email")} disabled={!questions.length}><Copy size={16} aria-hidden="true" /> Copy for email</button>

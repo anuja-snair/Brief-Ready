@@ -1,6 +1,7 @@
 import * as chrono from "chrono-node";
 import { flagVagueTerms } from "./rules";
 import type { BriefPoint, PointCategory } from "./types";
+import { toAsciiDigits } from "./language";
 
 /**
  * Reading a client's reply.
@@ -50,7 +51,13 @@ const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
   deliverable: /\b(?:deliverables?|hand ?over|source code|design files|documentation|training)\b/i,
 };
 
-const undecided = /\b(?:haven['’]?t|have not|has not|hasn['’]?t|not yet)\s+(?:decided|confirmed|chosen|finalised|finalized)\b|\bundecided\b|\bnot sure\b|\bto be decided\b|\btbd\b|\bmaybe\b|\bstill deciding\b/i;
+const undecided = new RegExp([
+  /\b(?:haven['’]?t|have not|has not|hasn['’]?t|not yet)\s+(?:decided|confirmed|chosen|finalised|finalized)\b|\bundecided\b|\bnot sure\b|\bto be decided\b|\btbd\b|\bmaybe\b|\bstill deciding\b/.source,
+  // Hinglish
+  /\bpata\s+nahi\b|\babhi\s+(?:decide|tay|tey|fix)\s+nahi\b|\bsocha\s+nahi\b|\bsochenge\b|\bbaad\s+mein\s+batayenge\b/.source,
+  // Hindi, Malayalam, Tamil
+  /पता नहीं|तय नहीं|अभी सोचा नहीं|बाद में बताएंगे|തീരുമാനിച്ചിട്ടില്ല|അറിയില്ല|ഉറപ്പില്ല|പിന്നെ പറയാം|முடிவு செய்யவில்லை|தெரியவில்லை|இன்னும் முடிவு|பிறகு சொல்கிறேன்/.source,
+].join("|"), "i");
 
 function labelFor(word: string): PointCategory | undefined {
   return labelWords.find(([pattern]) => pattern.test(word.trim()))?.[1];
@@ -64,13 +71,14 @@ export function parseReply(reply: string): Clause[] {
     let number: number | undefined;
     let label: PointCategory | undefined;
 
-    const numbered = line.match(/^\s*(\d{1,2})[.)]\s+(.+)$/);
-    if (numbered) { number = Number(numbered[1]); line = numbered[2]; }
+    // Numbers may be written in Hindi, Malayalam or Tamil digits too ("१. …").
+    const numbered = line.match(/^\s*([0-9\u0966-\u096F\u0D66-\u0D6F\u0BE6-\u0BEF]{1,2})[.)]\s+(.+)$/);
+    if (numbered) { number = Number(toAsciiDigits(numbered[1])); line = numbered[2]; }
 
     const labelled = line.match(/^\s*(?:\*\*|__)?([A-Za-z][A-Za-z /&-]{0,30}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/);
     if (labelled && labelFor(labelled[1])) { label = labelFor(labelled[1]); line = labelled[2]; }
 
-    const sentences = line.match(/[^.!?]+(?:[.!?]+|$)/g)?.map((item) => item.replace(/\*\*|__/g, "").trim()).filter(Boolean) ?? [];
+    const sentences = line.match(/[^.!?।]+(?:[.!?।]+|$)/g)?.map((item) => item.replace(/\*\*|__/g, "").trim()).filter(Boolean) ?? [];
     for (const sentence of sentences) {
       // Markup was removed, so fall back to the raw text if the cleaned sentence is not verbatim.
       const quote = reply.includes(sentence) ? sentence : line.trim();

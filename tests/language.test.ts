@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { detectLanguage, localQuestion, toAsciiDigits } from "../src/lib/language";
+import { rulesOnlyAnalysis, buildQuestions } from "../src/lib/rules";
+import { verifyModelPoints } from "../src/lib/verify";
+import { questionsMessage } from "../src/lib/messages";
+import { mergeClientReply } from "../src/lib/reply-merge";
+import type { BriefPoint } from "../src/lib/types";
+
+const requests = {
+  hinglish: "Bhai mujhe apni bakery ke liye ek website chahiye, jaldi se. Online order wala option ho. Budget around 15k hai.",
+  hi: "नमस्ते, मुझे अपनी बेकरी के लिए एक वेबसाइट चाहिए। ऑनलाइन ऑर्डर की सुविधा होनी चाहिए। डिज़ाइन मॉडर्न होना चाहिए और काम जल्दी चाहिए। बजट 20 हज़ार रुपये है।",
+  ml: "നമസ്കാരം, എന്റെ ബേക്കറിക്ക് ഒരു വെബ്സൈറ്റ് വേണം. ഓൺലൈനായി ഓർഡർ ചെയ്യാനുള്ള സൗകര്യം വേണം. ഡിസൈൻ മോഡേൺ ആയിരിക്കണം. എത്രയും വേഗം വേണം. ബജറ്റ് 25000 രൂപ.",
+  ta: "வணக்கம், என் பேக்கரிக்கு ஒரு இணையதளம் வேண்டும். ஆன்லைனில் ஆர்டர் செய்யும் வசதி வேண்டும். டிசைன் மாடர்ன் ஆக இருக்க வேண்டும். சீக்கிரம் வேண்டும். பட்ஜெட் 15000 ரூபாய்.",
+};
+const find = (points: BriefPoint[], category: string) => points.find((point) => point.category === category);
+
+describe("detecting the client's language", () => {
+  it("recognises each supported language", () => {
+    expect(detectLanguage(requests.hinglish)).toBe("hinglish");
+    expect(detectLanguage(requests.hi)).toBe("hi");
+    expect(detectLanguage(requests.ml)).toBe("ml");
+    expect(detectLanguage(requests.ta)).toBe("ta");
+    expect(detectLanguage("Build a modern website for my bakery with online ordering.")).toBe("en");
+  });
+
+  it("does not mistake English with one Indian word for Hinglish", () => {
+    expect(detectLanguage("Need a website for my chai shop, budget 10k.")).toBe("en");
+  });
+
+  it("reads Hindi, Malayalam and Tamil digits", () => {
+    expect(toAsciiDigits("१२ ൩ ௪")).toBe("12 3 4");
+  });
+});
+
+describe("the built-in rules in each language", () => {
+  it.each(Object.entries(requests))("keeps every quote in the client's own words (%s)", (_language, request) => {
+    const { points } = rulesOnlyAnalysis(request);
+    for (const point of points.filter((item) => item.quotedSpan)) expect(request).toContain(point.quotedSpan);
+  });
+
+  it("flags vague deadlines in every language", () => {
+    expect(find(rulesOnlyAnalysis(requests.hinglish).points, "deadline")).toMatchObject({ label: "Unclear", quotedSpan: "jaldi se" });
+    expect(find(rulesOnlyAnalysis(requests.hi).points, "deadline")).toMatchObject({ label: "Unclear", quotedSpan: "जल्दी" });
+    expect(find(rulesOnlyAnalysis(requests.ml).points, "deadline")).toMatchObject({ label: "Unclear", quotedSpan: "എത്രയും വേഗം" });
+    expect(find(rulesOnlyAnalysis(requests.ta).points, "deadline")).toMatchObject({ label: "Unclear", quotedSpan: "சீக்கிரம்" });
+  });
+
+  it("flags vague design words", () => {
+    expect(find(rulesOnlyAnalysis(requests.hi).points, "style")).toMatchObject({ label: "Unclear", quotedSpan: "मॉडर्न" });
+    expect(find(rulesOnlyAnalysis(requests.ml).points, "style")).toMatchObject({ label: "Unclear", quotedSpan: "മോഡേൺ" });
+    expect(find(rulesOnlyAnalysis(requests.ta).points, "style")).toMatchObject({ label: "Unclear", quotedSpan: "மாடர்ன்" });
+  });
+
+  it("accepts a budget with a currency and questions one without", () => {
+    expect(find(rulesOnlyAnalysis(requests.hi).points, "budget")?.label).toBe("Confirmed");
+    expect(find(rulesOnlyAnalysis(requests.ml).points, "budget")?.label).toBe("Confirmed");
+    expect(find(rulesOnlyAnalysis(requests.ta).points, "budget")?.label).toBe("Confirmed");
+    expect(find(rulesOnlyAnalysis(requests.hinglish).points, "budget")).toMatchObject({ label: "Unclear", quotedSpan: "Budget around 15k" });
+  });
+
+  it("finds the website in every language", () => {
+    for (const request of Object.values(requests)) expect(find(rulesOnlyAnalysis(request).points, "platform")?.label).toBe("Confirmed");
+  });
+});
+
+describe("when the AI is not sure what the client meant", () => {
+  it("keeps the client's words and asks them to explain, instead of guessing", () => {
+    const [point] = verifyModelPoints([{ point: "Ordering feature", category: "feature", label: "Confirmed", quotedSpan: "ഓർഡർ ചെയ്യാനുള്ള സൗകര്യം", rationale: "", unsure: true }], requests.ml);
+    expect(point).toMatchObject({ label: "Unclear", needsMeaning: true, quotedSpan: "ഓർഡർ ചെയ്യാനുള്ള സൗകര്യം" });
+    expect(buildQuestions([point])[0].prompt).toBe("You wrote “ഓർഡർ ചെയ്യാനുള്ള സൗകര്യം”. Could you tell me a bit more about what you mean?");
+    expect(localQuestion(point, "ml")).toContain("ഓർഡർ ചെയ്യാനുള്ള സൗകര്യം");
+  });
+
+  it("matches quotes even when the same letters are encoded differently", () => {
+    const decomposed = "café".normalize("NFD");
+    const [point] = verifyModelPoints([{ point: "Cafe", category: "goal", label: "Confirmed", quotedSpan: "café", rationale: "" }], `A site for my ${decomposed}`);
+    expect(point.label).toBe("Confirmed");
+  });
+});
+
+describe("questions in the client's language", () => {
+  it.each(["hi", "hinglish", "ml", "ta"] as const)("writes the whole message in %s, quoting the client", (language) => {
+    const request = language === "hinglish" ? requests.hinglish : requests[language];
+    const { points, questions } = rulesOnlyAnalysis(request);
+    const message = questionsMessage(points, questions, "whatsapp", language);
+    const deadline = find(points, "deadline")!;
+    expect(message).toContain(`“${deadline.quotedSpan}”`);
+    expect(message).not.toMatch(/Before I send a quote/);
+    expect(message.split("\n").filter((line) => /^\d+\. /.test(line))).toHaveLength(questions.length);
+  });
+
+  it("still offers English", () => {
+    const { points, questions } = rulesOnlyAnalysis(requests.hi);
+    expect(questionsMessage(points, questions, "whatsapp", "en")).toMatch(/^Hi! Thanks for sharing/);
+  });
+});
+
+describe("replies in the client's language", () => {
+  it("reads numbered answers, including Malayalam digits, and keeps undecided ones open", () => {
+    const { points, questions } = rulesOnlyAnalysis(requests.ml);
+    const order = questions.map((question) => points.find((point) => point.id === question.pointId)!.category);
+    const deadlineNumber = order.indexOf("deadline") + 1;
+    const contentNumber = order.indexOf("content") + 1;
+    const digits = "൦൧൨൩൪൫൬൭൮൯";
+    const reply = `${digits[deadlineNumber]}. ജനുവരി 20-നുള്ളിൽ വേണം\n${contentNumber}. ഇപ്പോൾ അറിയില്ല`;
+    const updated = mergeClientReply(points, reply, order);
+    expect(find(updated, "deadline")).toMatchObject({ label: "Confirmed", quotedSpan: "ജനുവരി 20-നുള്ളിൽ വേണം", source: "client reply" });
+    expect(find(updated, "content")).toMatchObject({ label: "Unclear", quotedSpan: "ഇപ്പോൾ അറിയില്ല" });
+  });
+
+  it("keeps a Hindi undecided answer open", () => {
+    const { points, questions } = rulesOnlyAnalysis(requests.hi);
+    const order = questions.map((question) => points.find((point) => point.id === question.pointId)!.category);
+    const last = order.at(-1)!;
+    const updated = mergeClientReply(points, `${order.length}. अभी पता नहीं`, order);
+    expect(find(updated, last)).toMatchObject({ label: "Unclear", quotedSpan: "अभी पता नहीं", source: "client reply" });
+  });
+});

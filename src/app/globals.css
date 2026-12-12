@@ -223,6 +223,18 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .notice.banner-row { background: var(--sheet); border: 1px solid var(--line-strong); color: var(--ink); margin-top: var(--s2); }
 .banner-actions { display: inline-flex; gap: var(--s1); flex-wrap: wrap; }
 
+/* ---- Client language ---- */
+.language-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--s2); font-size: 14px; color: var(--ink-soft); }
+.language-line label { font-weight: 700; color: var(--ink); }
+.language-line select { min-height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-field); background: #fff; }
+.language-line span { flex-basis: 100%; }
+.message-language { display: grid; gap: 10px; margin-top: var(--s2); font-size: 14px; font-weight: 700; }
+.segmented { display: inline-flex; width: fit-content; padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--paper); }
+.segmented button { border: 0; background: transparent; padding: 6px 16px; border-radius: 999px; font-weight: 700; color: var(--ink-soft); }
+.segmented button.is-on { background: var(--ink); color: #fff; }
+.message-preview summary { cursor: pointer; color: var(--action); font-weight: 700; }
+.message-preview pre { margin: 8px 0 0; padding: 14px; white-space: pre-wrap; font-family: inherit; font-weight: 400; font-size: 15px; line-height: 1.6; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-field); }
+
 /* ---- Version history ---- */
 .compare { margin-top: var(--s4); }
 .compare h2 { font-size: 20px; }

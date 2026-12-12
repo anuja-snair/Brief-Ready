@@ -31,6 +31,8 @@ export interface BriefPoint {
   impact: Impact;
   verified: boolean;
   editedValue: string;
+  /** The AI could not tell what the client meant, so the client is asked to explain in their own words. */
+  needsMeaning?: boolean;
 }
 
 export interface ClientQuestion {
@@ -48,6 +50,8 @@ export interface AnalysisResult {
   /** Why the rules-only analyser was used, e.g. "no API key". Never contains request text or secrets. */
   fallbackReason?: string;
   piiWarnings: string[];
+  /** The language the client wrote in. The brief is always in English; quotes stay in this language. */
+  language?: "en" | "hi" | "hinglish" | "ml" | "ta";
   /** The order of the numbered questions last copied for the client, so their numbered answers are read against the list they actually received. */
   sentOrder?: PointCategory[];
 }
@@ -58,4 +62,6 @@ export interface ModelPoint {
   label: PointLabel;
   quotedSpan: string;
   rationale?: string;
+  /** The model was not confident it understood this phrase. */
+  unsure?: boolean;
 }

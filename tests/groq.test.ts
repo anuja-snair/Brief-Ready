@@ -95,3 +95,41 @@ describe("Groq analysis", () => {
     expect(result.points.find((point) => point.category === "budget")?.label).toBe("Unclear");
   });
 });
+
+describe("Groq analysis of a request in an Indian language", () => {
+  const hindi = "नमस्ते, मुझे अपनी बेकरी के लिए एक वेबसाइट चाहिए। ऑनलाइन ऑर्डर की सुविधा होनी चाहिए। काम जल्दी चाहिए।";
+
+  it("tells the model the language, keeps quotes in Hindi and asks about unsure phrases", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const fetchMock = groqReply(JSON.stringify({
+      points: [
+        { point: "A website for a bakery", category: "goal", label: "Confirmed", quotedSpan: "मुझे अपनी बेकरी के लिए एक वेबसाइट चाहिए", confidence: "high" },
+        { point: "Online ordering", category: "feature", label: "Confirmed", quotedSpan: "ऑनलाइन ऑर्डर की सुविधा", confidence: "low" },
+        { point: "Wants it soon", category: "deadline", label: "Confirmed", quotedSpan: "काम जल्दी चाहिए", confidence: "high" },
+        { point: "A translated quote", category: "budget", label: "Confirmed", quotedSpan: "budget 20k", confidence: "high" },
+      ],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await analyzeRequest(hindi);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.messages[0].content).toMatch(/never translate or transliterate a quote/);
+    expect(body.messages[1].content).toMatch(/^The request appears to be in Hindi\./);
+    expect(result.language).toBe("hi");
+    const byCategory = (category: string) => result.points.find((point) => point.category === category);
+    expect(byCategory("goal")).toMatchObject({ label: "Confirmed", quotedSpan: "मुझे अपनी बेकरी के लिए एक वेबसाइट चाहिए" });
+    expect(byCategory("feature")).toMatchObject({ label: "Unclear", needsMeaning: true });
+    // Vague even though the model called it Confirmed.
+    expect(byCategory("deadline")).toMatchObject({ label: "Unclear", quotedSpan: "काम जल्दी चाहिए" });
+    // A quote that is not in the request (for example translated) is never Confirmed.
+    expect(result.points.some((point) => point.quotedSpan === "budget 20k")).toBe(false);
+  });
+
+  it("reports English requests as English and sends no language hint", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const fetchMock = groqReply(JSON.stringify({ points: [{ point: "Bakery website", category: "goal", label: "Confirmed", quotedSpan: "Build a website for my bakery" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await analyzeRequest(request);
+    expect(result.language).toBe("en");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).toMatch(/^Analyze this/);
+  });
+});

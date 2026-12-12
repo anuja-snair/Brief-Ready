@@ -200,6 +200,28 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
 .icon-button:hover { background: var(--paper); color: #b4361c; }
 .empty { margin-top: var(--s4); padding: var(--s4); display: grid; justify-items: start; gap: var(--s2); background: var(--sheet); border: 1px dashed var(--line-strong); border-radius: var(--radius-card); color: var(--ink-soft); }
 
+/* ---- Account ---- */
+.account { display: inline-flex; align-items: center; gap: var(--s1); flex-wrap: wrap; justify-content: flex-end; }
+.account-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; font-size: 14px; }
+.sync { font-size: 13px; color: var(--muted); }
+.sync-saved { color: var(--stated-ink); }
+.sync-offline, .sync-error { color: #8f3a17; }
+.banners { display: grid; gap: var(--s1); }
+.banners:empty { display: none; }
+.banner-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding: 12px var(--s2); border-radius: var(--radius-field); }
+.notice.banner-row { background: var(--sheet); border: 1px solid var(--line-strong); color: var(--ink); margin-top: var(--s2); }
+.banner-actions { display: inline-flex; gap: var(--s1); flex-wrap: wrap; }
+
+/* ---- Welcome (sign in or guest) ---- */
+.welcome { padding-top: var(--s4); }
+.welcome-body { max-width: 620px; padding-top: var(--s6); animation: arrive .35s ease-out; }
+.welcome-body h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.08; }
+.welcome-body .lede { margin-top: var(--s3); }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s4) 0 var(--s3); }
+.welcome-notes { list-style: none; padding: 0; margin: 0 0 var(--s3); display: grid; gap: var(--s1); color: var(--ink-soft); font-size: 15px; }
+.welcome-wait { padding-top: var(--s6); }
+@media (max-width: 640px) { .welcome-actions .button { width: 100%; justify-content: center; } .welcome-body { padding-top: var(--s4); } }
+
 /* ---- Footer and toast ---- */
 .foot { margin-top: var(--s6); color: var(--muted); font-size: 14px; text-align: center; }
 .toast { position: fixed; left: 50%; bottom: var(--s3); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; padding: 12px var(--s3); border-radius: 999px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; transition: opacity .2s ease, transform .2s ease; }

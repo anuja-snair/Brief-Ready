@@ -1,8 +1,8 @@
 import type { AnalysisResult } from "./types";
 
 /**
- * "My briefs": every reviewed request, kept only in this browser's storage.
- * Nothing here is sent to a server, so no one but the user can see it.
+ * "My briefs": every reviewed request. Guests keep them in this browser's storage;
+ * signed-in users keep them in their private account (see cloud.ts).
  */
 export interface SavedBrief {
   id: string;
@@ -16,7 +16,8 @@ export interface SavedBrief {
 
 export const historyKey = "briefready-history-v1";
 const legacyDraftKey = "briefready-draft-v1";
-const maxBriefs = 50;
+export const maxBriefs = 50;
+export const maxAccountBriefs = 500;
 
 export function newBriefId(): string {
   return `brief-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -47,18 +48,28 @@ function isSavedBrief(value: unknown): value is SavedBrief {
   return typeof item.id === "string" && typeof item.requestText === "string" && typeof item.updatedAt === "number";
 }
 
+/** Checks one stored brief and fills safe defaults; returns null for anything unusable. */
+export function sanitiseBrief(value: unknown): SavedBrief | null {
+  if (!isSavedBrief(value)) return null;
+  const brief = value;
+  return {
+    id: brief.id,
+    title: typeof brief.title === "string" && brief.title ? brief.title : titleFromRequest(brief.requestText),
+    createdAt: typeof brief.createdAt === "number" ? brief.createdAt : brief.updatedAt,
+    updatedAt: brief.updatedAt,
+    requestText: brief.requestText,
+    result: brief.result && Array.isArray(brief.result.points) ? brief.result : null,
+    replyHistory: Array.isArray(brief.replyHistory) ? brief.replyHistory.filter((item) => typeof item === "string") : [],
+  };
+}
+
 /** Reads the saved list, moving an old single draft into it once. Never throws. */
 export function readHistory(storage: Pick<Storage, "getItem" | "removeItem">): SavedBrief[] {
   let briefs: SavedBrief[] = [];
   try {
     const parsed = JSON.parse(storage.getItem(historyKey) ?? "[]");
     if (Array.isArray(parsed)) {
-      briefs = parsed.filter(isSavedBrief).map((brief) => ({
-        ...brief,
-        title: typeof brief.title === "string" && brief.title ? brief.title : titleFromRequest(brief.requestText),
-        result: brief.result && Array.isArray(brief.result.points) ? brief.result : null,
-        replyHistory: Array.isArray(brief.replyHistory) ? brief.replyHistory.filter((item) => typeof item === "string") : [],
-      }));
+      briefs = parsed.map(sanitiseBrief).filter((brief): brief is SavedBrief => brief !== null);
     }
   } catch {
     briefs = [];
@@ -85,9 +96,9 @@ export function readHistory(storage: Pick<Storage, "getItem" | "removeItem">): S
 }
 
 /** Adds or updates one brief and keeps the newest first. */
-export function upsertBrief(briefs: SavedBrief[], brief: SavedBrief): SavedBrief[] {
+export function upsertBrief(briefs: SavedBrief[], brief: SavedBrief, limit = maxBriefs): SavedBrief[] {
   const rest = briefs.filter((item) => item.id !== brief.id);
-  return [brief, ...rest].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, maxBriefs);
+  return [brief, ...rest].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
 }
 
 export function formatWhen(time: number): string {

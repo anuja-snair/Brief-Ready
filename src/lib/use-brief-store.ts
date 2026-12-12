@@ -1,0 +1,343 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { briefsToMove, deleteAccountBriefs, loadAccountBriefs, mergeBriefs, saveAccountBriefs } from "./cloud";
+import { historyKey, maxAccountBriefs, readHistory, sanitiseBrief, upsertBrief, type SavedBrief } from "./history";
+import { accountsConfigured, getSupabase } from "./supabase";
+
+/**
+ * Where "My briefs" live.
+ * - Guest: in this browser only (localStorage), exactly as before accounts existed.
+ * - Signed in: in the user's private account. Changes are kept in this browser until the
+ *   account confirms them, so a refresh or a dropped connection never loses work.
+ */
+
+export type SyncState = "guest" | "loading" | "saving" | "saved" | "offline" | "error";
+
+export interface AccountUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+const unsyncedKey = (userId: string) => `briefready-unsynced-${userId}`;
+const moveDismissedKey = (userId: string) => `briefready-move-dismissed-${userId}`;
+
+function userFrom(session: Session | null): AccountUser | null {
+  const user = session?.user;
+  if (!user) return null;
+  const meta = user.user_metadata ?? {};
+  const name = String(meta.full_name || meta.name || user.email || "Your account");
+  return { id: user.id, name, email: user.email ?? "" };
+}
+
+function readUnsynced(userId: string): { briefs: SavedBrief[]; deletes: string[] } {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(unsyncedKey(userId)) ?? "null");
+    if (!parsed || typeof parsed !== "object") return { briefs: [], deletes: [] };
+    const briefs = Array.isArray(parsed.briefs) ? parsed.briefs.map(sanitiseBrief).filter(Boolean) as SavedBrief[] : [];
+    const deletes = Array.isArray(parsed.deletes) ? parsed.deletes.filter((id: unknown) => typeof id === "string") : [];
+    return { briefs, deletes };
+  } catch {
+    return { briefs: [], deletes: [] };
+  }
+}
+
+function friendlyError(reason: unknown): string {
+  const message = reason instanceof Error ? reason.message : String(reason ?? "");
+  if (/relation .*briefs.* does not exist|schema cache/i.test(message)) return "The account database is not set up yet.";
+  if (/jwt|token|session|401|403/i.test(message)) return "Your session has expired. Please sign in again.";
+  return "Could not reach your account.";
+}
+
+export function useBriefStore() {
+  const enabled = accountsConfigured();
+  const [authReady, setAuthReady] = useState(!enabled);
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [localBriefs, setLocalBriefs] = useState<SavedBrief[]>([]);
+  const [localLoaded, setLocalLoaded] = useState(false);
+  const [accountBriefs, setAccountBriefs] = useState<SavedBrief[]>([]);
+  const [accountLoaded, setAccountLoaded] = useState(false);
+  const [sync, setSync] = useState<SyncState>("guest");
+  const [syncMessage, setSyncMessage] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [moveDismissed, setMoveDismissed] = useState(false);
+  const [moving, setMoving] = useState(false);
+
+  const pending = useRef(new Map<string, SavedBrief>());
+  const deletes = useRef(new Set<string>());
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushing = useRef(false);
+  const userRef = useRef<AccountUser | null>(null);
+  userRef.current = user;
+
+  // Guest briefs, read once from this browser.
+  useEffect(() => {
+    setLocalBriefs(readHistory(window.localStorage));
+    setLocalLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!localLoaded) return;
+    try { window.localStorage.setItem(historyKey, JSON.stringify(localBriefs)); } catch { /* storage full or blocked: keep working */ }
+  }, [localBriefs, localLoaded]);
+
+  // Sign-in state. The Google sign-in returns to this page and Supabase finishes it here.
+  useEffect(() => {
+    const client = getSupabase();
+    if (!client) return;
+    const params = new URLSearchParams(window.location.search);
+    const failed = params.get("error_description") || params.get("error");
+    if (failed) {
+      setAuthError(`Sign-in did not finish: ${failed.replace(/\+/g, " ")}. Please try again.`);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    let active = true;
+    client.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setUser(userFrom(data.session));
+      setAuthReady(true);
+    }).catch(() => {
+      if (active) setAuthReady(true);
+    });
+    const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
+      // Keep this callback synchronous: Supabase recommends no awaits inside it.
+      setUser((current) => {
+        const next = userFrom(session);
+        return current?.id === next?.id ? current : next;
+      });
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const persistUnsynced = useCallback(() => {
+    const current = userRef.current;
+    if (!current) return;
+    try {
+      if (!pending.current.size && !deletes.current.size) window.localStorage.removeItem(unsyncedKey(current.id));
+      else window.localStorage.setItem(unsyncedKey(current.id), JSON.stringify({ briefs: [...pending.current.values()], deletes: [...deletes.current] }));
+    } catch { /* storage blocked: changes stay in memory until saved */ }
+  }, []);
+
+  const flush = useCallback(async (): Promise<boolean> => {
+    const client = getSupabase();
+    if (!client || !userRef.current) return true;
+    if (flushTimer.current) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    if (!pending.current.size && !deletes.current.size) {
+      setSync("saved");
+      return true;
+    }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setSync("offline");
+      setSyncMessage("You're offline. Changes are kept in this browser and will save when you're back online.");
+      return false;
+    }
+    if (flushing.current) return false;
+    flushing.current = true;
+    const toSave = new Map(pending.current);
+    const toDelete = [...deletes.current];
+    setSync("saving");
+    try {
+      await saveAccountBriefs(client, [...toSave.values()]);
+      await deleteAccountBriefs(client, toDelete);
+      // Only clear what was sent; anything changed meanwhile goes in the next save.
+      for (const [id, brief] of toSave) if (pending.current.get(id) === brief) pending.current.delete(id);
+      for (const id of toDelete) deletes.current.delete(id);
+      persistUnsynced();
+      const left = pending.current.size + deletes.current.size;
+      setSync(left ? "saving" : "saved");
+      setSyncMessage("");
+      if (left) flushTimer.current = setTimeout(() => void flush(), 300);
+      return !left;
+    } catch (reason) {
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      setSync(offline ? "offline" : "error");
+      setSyncMessage(offline
+        ? "You're offline. Changes are kept in this browser and will save when you're back online."
+        : `${friendlyError(reason)} Your changes are kept in this browser and will be saved again shortly.`);
+      flushTimer.current = setTimeout(() => void flush(), 10000);
+      return false;
+    } finally {
+      flushing.current = false;
+    }
+  }, [persistUnsynced]);
+
+  const scheduleFlush = useCallback(() => {
+    persistUnsynced();
+    setSync("saving");
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = setTimeout(() => void flush(), 700);
+  }, [flush, persistUnsynced]);
+
+  // Load the account's briefs whenever a different user signs in.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) {
+      setAccountBriefs([]);
+      setAccountLoaded(false);
+      setSync("guest");
+      setSyncMessage("");
+      pending.current.clear();
+      deletes.current.clear();
+      return;
+    }
+    const client = getSupabase();
+    if (!client) return;
+    let active = true;
+    setAccountLoaded(false);
+    setSync("loading");
+    try { setMoveDismissed(window.localStorage.getItem(moveDismissedKey(userId)) === "1"); } catch { setMoveDismissed(false); }
+    const unsynced = readUnsynced(userId);
+    for (const brief of unsynced.briefs) pending.current.set(brief.id, brief);
+    for (const id of unsynced.deletes) deletes.current.add(id);
+    const removeDeleted = (list: SavedBrief[]) => list.filter((brief) => !deletes.current.has(brief.id));
+    loadAccountBriefs(client).then((loaded) => {
+      if (!active) return;
+      setAccountBriefs(removeDeleted(mergeBriefs(loaded, unsynced.briefs)));
+      setAccountLoaded(true);
+      if (pending.current.size || deletes.current.size) void flush();
+      else setSync("saved");
+    }).catch((reason) => {
+      if (!active) return;
+      // Still usable: show what this browser has kept, and keep trying.
+      setAccountBriefs(removeDeleted(mergeBriefs([], unsynced.briefs)));
+      setAccountLoaded(true);
+      const offline = !navigator.onLine;
+      setSync(offline ? "offline" : "error");
+      setSyncMessage(offline ? "You're offline, so your account's briefs can't load yet." : `${friendlyError(reason)} Showing only what this browser has kept.`);
+    });
+    return () => { active = false; };
+  }, [userId, flush]);
+
+  // Retry when the connection comes back, and warn before closing with unsaved changes.
+  useEffect(() => {
+    const online = () => {
+      if (!userRef.current) return;
+      if (!accountLoaded) return;
+      void flush();
+    };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (userRef.current && (pending.current.size || deletes.current.size)) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("online", online);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      window.removeEventListener("online", online);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [flush, accountLoaded]);
+
+  const save = useCallback((brief: SavedBrief) => {
+    if (userRef.current) {
+      setAccountBriefs((list) => upsertBrief(list, brief, maxAccountBriefs));
+      pending.current.set(brief.id, brief);
+      deletes.current.delete(brief.id);
+      scheduleFlush();
+    } else {
+      setLocalBriefs((list) => upsertBrief(list, brief));
+    }
+  }, [scheduleFlush]);
+
+  const remove = useCallback((id: string) => {
+    if (userRef.current) {
+      setAccountBriefs((list) => list.filter((brief) => brief.id !== id));
+      pending.current.delete(id);
+      deletes.current.add(id);
+      scheduleFlush();
+    } else {
+      setLocalBriefs((list) => list.filter((brief) => brief.id !== id));
+    }
+  }, [scheduleFlush]);
+
+  const removeAll = useCallback(() => {
+    if (userRef.current) {
+      setAccountBriefs((list) => {
+        for (const brief of list) deletes.current.add(brief.id);
+        return [];
+      });
+      pending.current.clear();
+      scheduleFlush();
+    } else {
+      setLocalBriefs([]);
+    }
+  }, [scheduleFlush]);
+
+  const signIn = useCallback(async () => {
+    const client = getSupabase();
+    if (!client) return;
+    setAuthError("");
+    const { error } = await client.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}${window.location.pathname}` },
+    });
+    if (error) setAuthError("Couldn't start Google sign-in. Check your connection and try again.");
+  }, []);
+
+  /** Returns false when changes could not be saved first; pass force to sign out anyway. */
+  const signOut = useCallback(async (force = false): Promise<boolean> => {
+    const client = getSupabase();
+    if (!client) return true;
+    const saved = await flush();
+    if (!saved && !force) return false;
+    await client.auth.signOut({ scope: "local" }).catch(() => undefined);
+    setUser(null);
+    return true;
+  }, [flush]);
+
+  const toMove = user && accountLoaded ? briefsToMove(localBriefs, accountBriefs) : [];
+
+  const moveLocal = useCallback(async (): Promise<number> => {
+    const client = getSupabase();
+    if (!client || !userRef.current) return 0;
+    const moving = briefsToMove(localBriefs, accountBriefs);
+    setMoving(true);
+    try {
+      // Saving by id means moving twice never creates copies.
+      await saveAccountBriefs(client, moving);
+      setAccountBriefs((list) => mergeBriefs(list, moving));
+      setLocalBriefs([]);
+      return moving.length;
+    } finally {
+      setMoving(false);
+    }
+  }, [localBriefs, accountBriefs]);
+
+  const dismissMove = useCallback(() => {
+    setMoveDismissed(true);
+    try { if (userRef.current) window.localStorage.setItem(moveDismissedKey(userRef.current.id), "1"); } catch { /* fine */ }
+  }, []);
+
+  const briefs = user ? accountBriefs : localBriefs;
+  const ready = localLoaded && authReady && (!user || accountLoaded);
+
+  return {
+    enabled,
+    ready,
+    user,
+    briefs,
+    localBriefs,
+    sync,
+    syncMessage,
+    authError,
+    clearAuthError: () => setAuthError(""),
+    save,
+    remove,
+    removeAll,
+    signIn,
+    signOut,
+    toMove,
+    moveDismissed,
+    moving,
+    moveLocal,
+    dismissMove,
+  };
+}

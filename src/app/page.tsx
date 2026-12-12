@@ -11,6 +11,8 @@ import {
   FileText,
   HelpCircle,
   LoaderCircle,
+  LogIn,
+  LogOut,
   MessageCircle,
   RotateCcw,
   ShieldCheck,
@@ -20,9 +22,13 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuestions, decisionChecklist, detectPii, rulesOnlyAnalysis } from "@/lib/rules";
 import { mergeClientReply } from "@/lib/reply-merge";
-import { formatWhen, historyKey, newBriefId, readHistory, statusOf, titleFromRequest, upsertBrief, type SavedBrief } from "@/lib/history";
+import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
+import { useBriefStore } from "@/lib/use-brief-store";
 import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
 import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
+
+const openKey = "briefready-open-v1";
+const guestKey = "briefready-guest-v1";
 
 const sampleRequest = "Build a modern website quickly for my bakery. Need online ordering and a gallery. Budget 20k.";
 
@@ -94,41 +100,97 @@ export default function Home() {
     return () => clearTimeout(timer);
   }, [scrollTarget, step]);
 
-  // "My briefs": every reviewed request is kept in this browser only.
-  const [history, setHistory] = useState<SavedBrief[]>([]);
+  // "My briefs": in this browser for guests, in the private account when signed in.
+  const store = useBriefStore();
+  const history = store.briefs;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [view, setView] = useState<"steps" | "history">("steps");
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
-  const [historyLoaded, setHistoryLoaded] = useState(false);
-
-  useEffect(() => {
-    setHistory(readHistory(window.localStorage));
-    setHistoryLoaded(true);
-  }, []);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   // Keep the open brief up to date in the list as it changes.
   useEffect(() => {
-    if (!currentId || !result) return;
-    setHistory((list) => {
-      const existing = list.find((item) => item.id === currentId);
-      return upsertBrief(list, {
-        id: currentId,
-        title: existing?.title ?? titleFromRequest(requestText),
-        createdAt: existing?.createdAt ?? Date.now(),
-        updatedAt: Date.now(),
-        requestText,
-        result,
-        replyHistory,
-      });
+    if (!currentId || !result || !store.ready) return;
+    const existing = historyRef.current.find((item) => item.id === currentId);
+    store.save({
+      id: currentId,
+      title: existing?.title ?? titleFromRequest(requestText),
+      createdAt: existing?.createdAt ?? Date.now(),
+      updatedAt: Date.now(),
+      requestText,
+      result,
+      replyHistory,
     });
     // requestText is saved with the result it produced, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, replyHistory, currentId]);
 
+  // Remember which brief and step are open, so a refresh (or returning from Google sign-in) comes back to it.
+  const restored = useRef(false);
   useEffect(() => {
-    if (!historyLoaded) return;
-    try { window.localStorage.setItem(historyKey, JSON.stringify(history)); } catch { /* storage full or blocked: keep working */ }
-  }, [history, historyLoaded]);
+    if (!store.ready || restored.current) return;
+    restored.current = true;
+    try {
+      const open = JSON.parse(window.localStorage.getItem(openKey) ?? "null");
+      const brief = open && (history.find((item) => item.id === open.id) ?? store.localBriefs.find((item) => item.id === open.id));
+      if (brief) {
+        openBrief(brief);
+        if (brief.result && (open.step === 2 || open.step === 3)) setStep(open.step);
+      }
+    } catch { /* nothing to restore */ }
+    // Runs once, when the saved briefs are first available.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.ready]);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      if (currentId) window.localStorage.setItem(openKey, JSON.stringify({ id: currentId, step }));
+      else window.localStorage.removeItem(openKey);
+    } catch { /* fine */ }
+  }, [currentId, step]);
+
+  // Signing out closes the open brief: it stays safe in the account, not in this browser.
+  const signedInId = store.user?.id ?? null;
+  const previousUser = useRef<string | null>(null);
+  useEffect(() => {
+    if (previousUser.current && !signedInId) {
+      clearDraft();
+      setGuestChosen(false);
+      try { window.localStorage.removeItem(guestKey); } catch { /* fine */ }
+      setCopied("Signed out. Your briefs are safe in your account.");
+    }
+    previousUser.current = signedInId;
+    // clearDraft only resets local state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedInId]);
+
+  // The welcome screen: sign in with Google, or carry on as a guest (remembered in this browser).
+  const [guestChosen, setGuestChosen] = useState<boolean | null>(null);
+  useEffect(() => {
+    try { setGuestChosen(window.localStorage.getItem(guestKey) === "1"); } catch { setGuestChosen(true); }
+  }, []);
+  function continueAsGuest() {
+    setGuestChosen(true);
+    try { window.localStorage.setItem(guestKey, "1"); } catch { /* fine */ }
+  }
+  const showWelcome = store.enabled && guestChosen === false && store.ready && !store.user;
+  const waiting = store.enabled && (guestChosen === null || !store.ready) && !store.user;
+
+  async function signOut(force = false) {
+    const done = await store.signOut(force);
+    setConfirmSignOut(!done);
+  }
+
+  async function moveBriefs() {
+    try {
+      const moved = await store.moveLocal();
+      setCopied(moved ? `Moved ${moved} ${moved === 1 ? "brief" : "briefs"} into your account` : "Those briefs are already in your account");
+    } catch {
+      setCopied("Couldn't move the briefs right now. They're still safe in this browser; try again.");
+    }
+  }
 
   function openBrief(brief: SavedBrief) {
     setRequestText(brief.requestText);
@@ -144,16 +206,16 @@ export default function Home() {
   }
 
   function deleteBrief(id: string) {
-    setHistory((list) => list.filter((item) => item.id !== id));
+    store.remove(id);
     if (id === currentId) clearDraft(true);
     setCopied("Brief deleted");
   }
 
   function deleteAllBriefs() {
-    setHistory([]);
+    store.removeAll();
     setConfirmDeleteAll(false);
     clearDraft(true);
-    setCopied("All briefs deleted from this browser");
+    setCopied(store.user ? "All briefs deleted from your account" : "All briefs deleted from this browser");
   }
 
   const points = result?.points ?? [];
@@ -455,6 +517,34 @@ export default function Home() {
   }
 
   const steps: [1 | 2 | 3, string][] = [[1, "Paste"], [2, "Review"], [3, "Share"]];
+  const syncLabel = { guest: "", loading: "Loading…", saving: "Saving…", saved: "Saved", offline: "Offline", error: "Not saved yet" }[store.sync];
+
+  if (waiting) {
+    return <main className="shell welcome-wait" aria-busy="true"><p className="fine"><LoaderCircle className="spin" size={16} aria-hidden="true" /> Loading BriefReady…</p></main>;
+  }
+
+  if (showWelcome) {
+    return (
+      <main className="shell welcome">
+        <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
+        <section className="welcome-body">
+          <h1>Turn a client&apos;s vague request into a brief you can both agree on.</h1>
+          <p className="lede">Paste what the client sent. BriefReady shows what they actually said, what&apos;s vague and what&apos;s missing, writes the questions to send back, and keeps the brief up to date until they sign it off.</p>
+          <div className="welcome-actions">
+            <button className="button button-primary" onClick={() => void store.signIn()}><LogIn size={17} aria-hidden="true" /> Continue with Google</button>
+            <button className="button button-ghost" onClick={continueAsGuest}>Continue as a guest</button>
+          </div>
+          {store.authError && <p className="warning" role="alert">{store.authError}</p>}
+          <ul className="welcome-notes">
+            <li><strong>With Google:</strong> your briefs are saved in a private account that only you can see, on any device.</li>
+            <li><strong>As a guest:</strong> your briefs stay in this browser only. You can sign in later and move them into your account.</li>
+          </ul>
+          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> We only use your Google name and email to keep your briefs private to you.</p>
+        </section>
+        <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
+      </main>
+    );
+  }
 
   return (
     <main className="shell">
@@ -468,8 +558,28 @@ export default function Home() {
         <div className="bar-end">
           <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => { setView(view === "history" ? "steps" : "history"); setConfirmDeleteAll(false); }} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>
           {(requestText || result) && <button className="button button-ghost button-small" onClick={() => clearDraft()}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}
+          {store.enabled && (store.user
+            ? <span className="account">
+                <span className="account-name" title={store.user.email}>{store.user.name}</span>
+                <span className={`sync sync-${store.sync}`} role="status">{syncLabel}</span>
+                <button className="button button-ghost button-small" onClick={() => signOut()}><LogOut size={14} aria-hidden="true" /> Sign out</button>
+              </span>
+            : <button className="button button-small" onClick={() => void store.signIn()} disabled={!store.ready}><LogIn size={14} aria-hidden="true" /> Sign in with Google</button>)}
         </div>
       </header>
+
+      <div className="banners no-print">
+        {store.authError && <p className="warning" role="alert">{store.authError} <button className="link" onClick={store.clearAuthError}>Dismiss</button></p>}
+        {store.user && store.syncMessage && <p className="warning" role="status">{store.syncMessage}</p>}
+        {confirmSignOut && <div className="warning banner-row" role="alert">
+          <span>Some changes haven&apos;t reached your account yet. If you sign out now they stay in this browser and save next time you sign in.</span>
+          <span className="banner-actions"><button className="button button-ghost button-small" onClick={() => signOut()}>Try again</button><button className="button button-small" onClick={() => signOut(true)}>Sign out anyway</button></span>
+        </div>}
+        {store.user && store.toMove.length > 0 && !store.moveDismissed && view === "steps" && <div className="notice banner-row">
+          <span>You have {store.toMove.length} {store.toMove.length === 1 ? "brief" : "briefs"} saved in this browser. Move {store.toMove.length === 1 ? "it" : "them"} into your account to open {store.toMove.length === 1 ? "it" : "them"} on any device?</span>
+          <span className="banner-actions"><button className="button button-ghost button-small" onClick={store.dismissMove}>Not now</button><button className="button button-small" onClick={() => void moveBriefs()} disabled={store.moving}>{store.moving ? "Moving…" : "Move into my account"}</button></span>
+        </div>}
+      </div>
 
       {view === "steps" && step === 1 && <section className="screen no-print">
         <h1>What did the client ask for?</h1>
@@ -485,7 +595,7 @@ export default function Home() {
         {pii.length > 0 && <p className="warning" role="alert"><AlertTriangle size={16} aria-hidden="true" /> This message may contain a {pii.join(" and ")}. Remove it before reviewing.</p>}
         {error && <p className="warning" role="alert">{error}</p>}
         <div className="step-nav">
-          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> Leave out names, phone numbers and emails. Your briefs are saved only in this browser, visible to you alone.</p>
+          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> Leave out names, phone numbers and emails. {store.user ? "Your briefs are saved in your private account, visible only to you." : `Your briefs are saved only in this browser, visible to you alone.${store.enabled ? " Sign in to keep them in a private account you can open on any device." : ""}`}</p>
           <button className="button button-primary" onClick={analyze} disabled={loading || !requestText.trim()}>
             {loading ? <><LoaderCircle className="spin" size={17} aria-hidden="true" /> Reviewing</> : "Review request"}
           </button>
@@ -629,12 +739,18 @@ export default function Home() {
 
       {view === "history" && <section className="screen no-print">
         <h1>My briefs</h1>
-        <p className="lede">Every request you review is saved here automatically. They are stored only in this browser on this device, so nobody else can see them, not even us.</p>
-        {history.length ? <>
+        <p className="lede">{store.user
+          ? `Every request you review is saved here automatically, in your private account (${store.user.email || store.user.name}). Only you can see them, on any device where you sign in.`
+          : "Every request you review is saved here automatically. They are stored only in this browser on this device, so nobody else can see them, not even us."}</p>
+        {store.user && store.toMove.length > 0 && <div className="notice banner-row">
+          <span>{store.toMove.length} {store.toMove.length === 1 ? "brief is" : "briefs are"} still only in this browser.</span>
+          <span className="banner-actions"><button className="button button-small" onClick={() => void moveBriefs()} disabled={store.moving}>{store.moving ? "Moving…" : "Move into my account"}</button></span>
+        </div>}
+        {!store.ready ? <p className="fine"><LoaderCircle className="spin" size={15} aria-hidden="true" /> Loading your briefs…</p> : history.length ? <>
           <ul className="history-list">{history.map(renderBriefRow)}</ul>
           <div className="step-nav">
             {confirmDeleteAll
-              ? <><p className="fine">Delete all {history.length} briefs from this browser? This cannot be undone.</p><button className="button button-ghost" onClick={() => setConfirmDeleteAll(false)}>Keep them</button><button className="button button-danger" onClick={deleteAllBriefs}>Delete all</button></>
+              ? <><p className="fine">Delete all {history.length} briefs from {store.user ? "your account" : "this browser"}? This cannot be undone.</p><button className="button button-ghost" onClick={() => setConfirmDeleteAll(false)}>Keep them</button><button className="button button-danger" onClick={deleteAllBriefs}>Delete all</button></>
               : <><button className="button button-ghost" onClick={() => setView("steps")}>Back</button><button className="button button-ghost" onClick={() => setConfirmDeleteAll(true)}>Delete all briefs</button></>}
           </div>
         </> : <div className="empty">

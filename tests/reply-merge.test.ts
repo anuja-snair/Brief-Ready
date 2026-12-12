@@ -111,3 +111,26 @@ describe("replies in parts, numbered from the first message", () => {
     check(mergeClientReply(afterFirst, reply2, orderOf(afterFirst)));
   });
 });
+
+describe("answers that continue as a list", () => {
+  const request = "Build a modern website quickly for my bakery. Need online ordering and a gallery. Budget 20k.";
+  const start = rulesOnlyAnalysis(request).points;
+  const order = ["budget", "deliverable", "scope", "deadline", "content", "integration", "domain"] as BriefPoint["category"][];
+
+  it("keeps every item of a list under a numbered answer", () => {
+    const reply = "3. എനിക്ക് താഴെ പറയുന്ന പേജുകൾ വേണം:\n- ഹോം\n- മെനു\n- ഓർഡർ\n- കോൺടാക്റ്റ്\n4. ജനുവരി 20-നുള്ളിൽ";
+    const updated = mergeClientReply(start, reply, order);
+    const scope = updated.find((point) => point.category === "scope")!;
+    expect(scope).toMatchObject({ label: "Confirmed", editedValue: "ഹോം, മെനു, ഓർഡർ, കോൺടാക്റ്റ്" });
+    expect(reply).toContain(scope.quotedSpan);
+    expect(scope.quotedSpan).toMatch(/^എനിക്ക് താഴെ[\s\S]*കോൺടാക്റ്റ്$/);
+    expect(updated.find((point) => point.category === "deadline")?.quotedSpan).toBe("ജനുവരി 20-നുള്ളിൽ");
+  });
+
+  it("allows a blank line before the list, and a labelled answer too", () => {
+    const reply = "Pages:\n\n- Home\n- Menu\n- Contact\nDeadline: 20 January";
+    const updated = mergeClientReply(start, reply, []);
+    expect(updated.find((point) => point.category === "scope")?.editedValue).toBe("Home, Menu, Contact");
+    expect(updated.find((point) => point.category === "deadline")?.quotedSpan).toBe("20 January");
+  });
+});

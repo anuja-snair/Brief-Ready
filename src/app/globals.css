@@ -359,6 +359,7 @@ h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; font-weight: 700; }
   .document-section { margin-top: 18px; break-inside: avoid; }
   .document-section h4 { font: 700 13px "Bricolage Grotesque", sans-serif; margin: 0 0 4px; padding-bottom: 4px; border-bottom: 1px solid #17202e; }
   .document-check { margin: 4px 0; font-size: 12px; }
+  .document-note { margin-top: 14px; font-size: 11px; color: #6b7486; }
   .approval-line { display: grid; grid-template-columns: 1.2fr 1.2fr 0.8fr; gap: 24px; margin-top: 48px; font-size: 11px; }
   .approval-line span { border-top: 1px solid #6b7486; padding-top: 6px; }
 }

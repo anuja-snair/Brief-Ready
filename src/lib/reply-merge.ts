@@ -19,6 +19,8 @@ export interface Clause {
   quote: string;
   label?: PointCategory;
   number?: number;
+  /** A tidy value for the brief when the quote spans a list, e.g. "Home, Menu, Contact". */
+  value?: string;
 }
 
 const labelWords: [RegExp, PointCategory][] = [
@@ -63,20 +65,77 @@ function labelFor(word: string): PointCategory | undefined {
   return labelWords.find(([pattern]) => pattern.test(word.trim()))?.[1];
 }
 
-/** Splits a reply into clauses, keeping each quote an exact substring of the reply. */
+const numberedLine = /^\s*([0-9\u0966-\u096F\u0D66-\u0D6F\u0BE6-\u0BEF]{1,2})[.)]\s+(.+)$/;
+const bulletLine = /^\s*[-*•]\s+\S/;
+
+/**
+ * Splits a reply into clauses, keeping each quote an exact substring of the reply.
+ * An answer that continues as a list ("3. These pages:" then "- Home", "- Menu") is kept
+ * as one clause, so no item of the list is lost.
+ */
 export function parseReply(reply: string): Clause[] {
   const clauses: Clause[] = [];
-  for (const rawLine of reply.split(/\n+/)) {
-    let line = rawLine.replace(/^\s*(?:[-*•]\s+)/, "");
+  const lines: { raw: string; start: number }[] = [];
+  let offset = 0;
+  for (const raw of reply.split("\n")) {
+    lines.push({ raw, start: offset });
+    offset += raw.length + 1;
+  }
+  const isLabelledLine = (raw: string) => {
+    const match = raw.replace(/^\s*(?:[-*•]\s+)/, "").match(/^\s*(?:\*\*|__)?([A-Za-z][A-Za-z /&-]{0,30}?)(?:\*\*|__)?\s*:/);
+    return Boolean(match && labelFor(match[1]));
+  };
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const { raw, start } = lines[index];
+    if (!raw.trim()) continue;
+    let line = raw.replace(/^\s*(?:[-*•]\s+)/, "");
     let number: number | undefined;
     let label: PointCategory | undefined;
 
     // Numbers may be written in Hindi, Malayalam or Tamil digits too ("१. …").
-    const numbered = line.match(/^\s*([0-9\u0966-\u096F\u0D66-\u0D6F\u0BE6-\u0BEF]{1,2})[.)]\s+(.+)$/);
+    const numbered = line.match(numberedLine);
     if (numbered) { number = Number(toAsciiDigits(numbered[1])); line = numbered[2]; }
 
     const labelled = line.match(/^\s*(?:\*\*|__)?([A-Za-z][A-Za-z /&-]{0,30}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/);
     if (labelled && labelFor(labelled[1])) { label = labelFor(labelled[1]); line = labelled[2]; }
+    // A label on its own line ("Pages:") with the answer below it.
+    const labelOnly = !label ? line.match(/^\s*(?:\*\*|__)?([A-Za-z][A-Za-z /&-]{0,30}?)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*$/) : null;
+    if (labelOnly && labelFor(labelOnly[1])) { label = labelFor(labelOnly[1]); line = ""; }
+
+    // A numbered or labelled answer that introduces a list ("These pages:") keeps the list with it.
+    // A full sentence followed by a bullet is a separate point, so it is not joined.
+    if ((number !== undefined || label) && (/[:：]\s*$/.test(line.trim()) || !line.trim())) {
+      const header = line.trim();
+      const items: { raw: string; start: number }[] = [];
+      let next = index + 1;
+      while (next < lines.length) {
+        const candidate = lines[next].raw;
+        if (!candidate.trim()) {
+          const following = lines.slice(next + 1).find((item) => item.raw.trim());
+          if (following && bulletLine.test(following.raw)) { next += 1; continue; }
+          break;
+        }
+        if (numberedLine.test(candidate) || isLabelledLine(candidate)) break;
+        items.push(lines[next]);
+        next += 1;
+      }
+      if (items.length) {
+        const first = items[0];
+        const contentStart = header
+          ? start + raw.length - line.length + (line.length - line.trimStart().length)
+          : first.start + (first.raw.length - first.raw.replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, "").length);
+        const last = items[items.length - 1];
+        const quote = reply.slice(contentStart, last.start + last.raw.trimEnd().length);
+        const listed = items.map((item) => item.raw.replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, "").trim().replace(/[.,;]+$/, "")).filter(Boolean);
+        const lead = header.replace(/\*\*|__/g, "").replace(/[:：]\s*$/, "").trim();
+        // The lead-in ("I need these pages") is a heading for the list, so the value is the list itself.
+        const value = listed.join(", ") || lead;
+        clauses.push({ quote: reply.includes(quote) ? quote : header, label, number, value });
+        index = next - 1;
+        continue;
+      }
+    }
 
     const sentences = line.match(/[^.!?।]+(?:[.!?।]+|$)/g)?.map((item) => item.replace(/\*\*|__/g, "").trim()).filter(Boolean) ?? [];
     for (const sentence of sentences) {
@@ -151,7 +210,7 @@ export function mergeClientReply(points: BriefPoint[], reply: string, questionCa
       source: "client reply" as const,
       rationale: notDecided ? "The client hasn't decided this yet." : "Confirmed from the client's reply.",
       verified: false,
-      editedValue: clause.quote,
+      editedValue: clause.value ?? clause.quote,
     };
   });
   // Only answers with nothing concrete in them are sent back as vague.

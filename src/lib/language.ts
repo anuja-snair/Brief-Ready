@@ -63,6 +63,21 @@ interface Wording {
   subject: string;
   emailGreeting: string;
   signOff: string;
+  /** Wording for the agreed brief the client signs. */
+  doc: {
+    title: string;
+    date: string;
+    sections: Record<"Scope" | "Design and content" | "Timeline and budget" | "Technical" | "Definition of done", string>;
+    toBeConfirmed: string;
+    assumptions: string;
+    checklist: string;
+    approval: string;
+    clientName: string;
+    signature: string;
+    approveReply: string;
+    emailSubject: string;
+    emailIntro: string;
+  };
 }
 
 export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
@@ -96,6 +111,14 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     subject: "आपके प्रोजेक्ट के बारे में कुछ सवाल",
     emailGreeting: "नमस्ते,",
     signOff: "धन्यवाद,\n[आपका नाम]",
+    doc: {
+      title: "प्रोजेक्ट ब्रीफ़", date: "तारीख",
+      sections: { "Scope": "दायरा", "Design and content": "डिज़ाइन और कंटेंट", "Timeline and budget": "समय और बजट", "Technical": "तकनीकी", "Definition of done": "काम पूरा होने की शर्त" },
+      toBeConfirmed: "तय होना बाकी", assumptions: "सहमत बातें", checklist: "देने वाली चीज़ों की सूची", approval: "मंज़ूरी",
+      clientName: "क्लाइंट का नाम", signature: "हस्ताक्षर",
+      approveReply: "अगर सब कुछ सही लगे, तो कृपया \"Approved\" लिखकर जवाब दें, फिर काम शुरू हो जाएगा।",
+      emailSubject: "मंज़ूरी के लिए प्रोजेक्ट ब्रीफ़", emailIntro: "कृपया नीचे तय हुआ प्रोजेक्ट ब्रीफ़ देखें। अगर सब कुछ सही है, तो \"Approved\" लिखकर जवाब दें।",
+    },
   },
   hinglish: {
     titles: {
@@ -127,6 +150,14 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     subject: "Aapke project ke baare mein kuch sawaal",
     emailGreeting: "Hi,",
     signOff: "Thank you,\n[Aapka naam]",
+    doc: {
+      title: "Project brief", date: "Date",
+      sections: { "Scope": "Scope", "Design and content": "Design aur content", "Timeline and budget": "Timeline aur budget", "Technical": "Technical", "Definition of done": "Kaam complete hone ki shart" },
+      toBeConfirmed: "Abhi tay hona baaki hai", assumptions: "Agreed baatein", checklist: "Deliverables ki list", approval: "Approval",
+      clientName: "Client ka naam", signature: "Signature",
+      approveReply: "Agar sab sahi lage, toh please \"Approved\" likhkar reply karein, phir kaam shuru ho jayega.",
+      emailSubject: "Approval ke liye project brief", emailIntro: "Neeche final project brief hai. Agar sab sahi hai, toh \"Approved\" likhkar reply karein.",
+    },
   },
   ml: {
     titles: {
@@ -158,6 +189,14 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     subject: "നിങ്ങളുടെ പ്രോജക്റ്റിനെക്കുറിച്ച് ചില ചോദ്യങ്ങൾ",
     emailGreeting: "നമസ്കാരം,",
     signOff: "നന്ദി,\n[നിങ്ങളുടെ പേര്]",
+    doc: {
+      title: "പ്രോജക്റ്റ് ബ്രീഫ്", date: "തീയതി",
+      sections: { "Scope": "പരിധി", "Design and content": "ഡിസൈനും കണ്ടന്റും", "Timeline and budget": "സമയവും ബജറ്റും", "Technical": "സാങ്കേതികം", "Definition of done": "ജോലി പൂർത്തിയായി എന്നതിന്റെ നിബന്ധന" },
+      toBeConfirmed: "ഇനിയും തീരുമാനിക്കാനുണ്ട്", assumptions: "അംഗീകരിച്ച കാര്യങ്ങൾ", checklist: "നൽകേണ്ടവയുടെ പട്ടിക", approval: "അംഗീകാരം",
+      clientName: "ക്ലയന്റിന്റെ പേര്", signature: "ഒപ്പ്",
+      approveReply: "എല്ലാം ശരിയാണെങ്കിൽ \"Approved\" എന്ന് മറുപടി അയയ്ക്കുക, തുടർന്ന് ജോലി ആരംഭിക്കും.",
+      emailSubject: "അംഗീകാരത്തിനായുള്ള പ്രോജക്റ്റ് ബ്രീഫ്", emailIntro: "അന്തിമമാക്കിയ പ്രോജക്റ്റ് ബ്രീഫ് താഴെ നൽകുന്നു. എല്ലാം ശരിയാണെങ്കിൽ \"Approved\" എന്ന് മറുപടി അയയ്ക്കുക.",
+    },
   },
   ta: {
     titles: {
@@ -189,6 +228,14 @@ export const wording: Record<Exclude<ClientLanguage, "en">, Wording> = {
     subject: "உங்கள் திட்டம் குறித்து சில கேள்விகள்",
     emailGreeting: "வணக்கம்,",
     signOff: "நன்றி,\n[உங்கள் பெயர்]",
+    doc: {
+      title: "திட்ட விவரம்", date: "தேதி",
+      sections: { "Scope": "வரம்பு", "Design and content": "வடிவமைப்பு மற்றும் உள்ளடக்கம்", "Timeline and budget": "காலம் மற்றும் பட்ஜெட்", "Technical": "தொழில்நுட்பம்", "Definition of done": "வேலை முடிந்ததற்கான நிபந்தனை" },
+      toBeConfirmed: "இன்னும் உறுதிசெய்யப்படவில்லை", assumptions: "ஒப்புக்கொண்டவை", checklist: "வழங்க வேண்டியவை பட்டியல்", approval: "ஒப்புதல்",
+      clientName: "வாடிக்கையாளர் பெயர்", signature: "கையொப்பம்",
+      approveReply: "எல்லாம் சரியாக இருந்தால் \"Approved\" என்று பதில் அனுப்புங்கள், பிறகு வேலை தொடங்கும்.",
+      emailSubject: "ஒப்புதலுக்கான திட்ட விவரம்", emailIntro: "இறுதி செய்யப்பட்ட திட்ட விவரம் கீழே உள்ளது. எல்லாம் சரியாக இருந்தால் \"Approved\" என்று பதில் அனுப்புங்கள்.",
+    },
   },
 };
 
@@ -203,4 +250,17 @@ export function localQuestion(point: BriefPoint, language: Exclude<ClientLanguag
     ? words.budgetCurrency
     : words.questions[point.category] ?? words.questions.goal ?? "";
   return point.label === "Unclear" && quote ? `${words.mentioned(quote)} ${question}` : question;
+}
+
+const scriptLetters = /[\u0900-\u097F\u0B80-\u0BFF\u0D00-\u0D7F]/;
+
+/** Text that is not already English: written in an Indian script, or Hinglish. */
+export function needsEnglish(text: string): boolean {
+  return scriptLetters.test(text) || detectLanguage(text) === "hinglish";
+}
+
+const dateLocale: Record<ClientLanguage, string> = { en: "en-GB", hi: "hi-IN", hinglish: "en-IN", ml: "ml-IN", ta: "ta-IN" };
+
+export function formatDateIn(language: ClientLanguage, date = new Date()): string {
+  return date.toLocaleDateString(dateLocale[language], { day: "numeric", month: "long", year: "numeric" });
 }

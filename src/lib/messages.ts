@@ -1,6 +1,6 @@
 import { decisionChecklist } from "./rules";
 import type { BriefPoint, ClientQuestion, PointCategory } from "./types";
-import { localQuestion, wording, type ClientLanguage } from "./language";
+import { formatDateIn, languageName, localQuestion, needsEnglish, wording, type ClientLanguage } from "./language";
 
 /** The brief is grouped the way a client reads a quote. */
 export const briefSections: { title: string; categories: PointCategory[] }[] = [
@@ -25,11 +25,60 @@ export function titleOf(category: PointCategory): string {
 
 const valueOf = (point: BriefPoint) => capitalise((point.editedValue || point.point).trim().replace(/[.]+$/, ""));
 
-/** Stated (and, for the agreed brief, verified-suggestion) values for one item. */
-export function valuesFor(points: BriefPoint[], category: PointCategory, includeAssumed = true): string[] {
+/**
+ * Which words the agreed brief uses. In the client's language every item is in the client's
+ * own words; in English, the client's words are shown translated by AI when a translation is
+ * available, always with the original kept alongside.
+ */
+export interface BriefView {
+  language: ClientLanguage;
+  clientLanguage: ClientLanguage;
+  translations?: Record<string, string>;
+}
+
+export interface BriefValue {
+  text: string;
+  /** The client's own words, when the text shown is a translation of them. */
+  original?: string;
+  /** The client's words could not be translated, so they are shown as written. */
+  untranslated?: boolean;
+}
+
+const tidy = (text: string) => text.trim().replace(/[.!?।]+$/, "");
+
+export function valueIn(point: BriefPoint, view?: BriefView): BriefValue {
+  if (!view || (view.language === "en" && view.clientLanguage === "en")) return { text: valueOf(point) };
+  if (view.language !== "en") {
+    const words = point.source === "client reply" ? point.editedValue || point.quotedSpan
+      : point.source === "request" ? point.quotedSpan || point.editedValue || point.point
+        : point.editedValue || point.point;
+    return { text: capitalise(tidy(words)) };
+  }
+  const base = tidy(point.editedValue || point.point);
+  if (!needsEnglish(base)) return { text: capitalise(base) };
+  const translated = view.translations?.[base];
+  return translated ? { text: capitalise(tidy(translated)), original: base } : { text: base, untranslated: true };
+}
+
+/** Texts the English copy of a brief still needs translated. */
+export function textsToTranslate(points: BriefPoint[], view: BriefView): string[] {
+  if (view.language !== "en" || view.clientLanguage === "en") return [];
+  const texts = points
+    .filter((point) => point.label === "Confirmed" || point.label === "Assumed")
+    .map((point) => tidy(point.editedValue || point.point))
+    .filter((text) => needsEnglish(text) && !view.translations?.[text]);
+  return [...new Set(texts)];
+}
+
+export function entriesFor(points: BriefPoint[], category: PointCategory, includeAssumed = true, view?: BriefView): BriefValue[] {
   return points
     .filter((point) => point.category === category && (point.label === "Confirmed" || (includeAssumed && point.label === "Assumed")))
-    .map(valueOf);
+    .map((point) => valueIn(point, view));
+}
+
+/** Stated (and, for the agreed brief, verified-suggestion) values for one item. */
+export function valuesFor(points: BriefPoint[], category: PointCategory, includeAssumed = true, view?: BriefView): string[] {
+  return entriesFor(points, category, includeAssumed, view).map((entry) => entry.text);
 }
 
 /** "Website for my bakery with online ordering and a gallery" style summary lines of what is already stated. */
@@ -101,7 +150,8 @@ export function questionsMessage(points: BriefPoint[], questions: ClientQuestion
 
 type BriefFormat = "text" | "email" | "whatsapp" | "markdown";
 
-export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", format: BriefFormat, date = new Date()): string {
+export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", format: BriefFormat, date = new Date(), view?: BriefView): string {
+  if (kind === "agreed" && view && view.language !== "en") return localBriefMessage(points, format, date, view);
   const bold = (text: string) => format === "markdown" ? `**${text}**` : format === "whatsapp" ? `*${text}*` : text;
   const heading = (text: string, level: 1 | 2) => format === "markdown" ? `${"#".repeat(level)} ${text}` : bold(text);
   const bullet = format === "whatsapp" ? "•" : "-";
@@ -128,7 +178,7 @@ export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", for
 
   const sections = briefSections.flatMap((section) => {
     const rows = section.categories.map((category) => {
-      const values = valuesFor(points, category);
+      const values = valuesFor(points, category, true, view);
       return `${bullet} ${bold(titleOf(category))}: ${values.length ? values.join(", ") : "To be confirmed"}`;
     });
     return [heading(section.title, 2), ...rows, ""];
@@ -137,12 +187,45 @@ export function briefMessage(points: BriefPoint[], kind: "draft" | "agreed", for
     ? [heading("Agreed assumptions", 2), ...assumed.map((point) => `${bullet} ${titleOf(point.category)}: ${valueOf(point)}`), ""]
     : [];
   const deliverables = points.filter((point) => point.label === "Confirmed" && (point.category === "deliverable" || point.category === "feature"));
-  const checklist = deliverables.length ? [heading("Deliverables checklist", 2), ...deliverables.map((point) => `${format === "markdown" ? "- [ ]" : "☐"} ${valueOf(point)}`), ""] : [];
+  const checklist = deliverables.length ? [heading("Deliverables checklist", 2), ...deliverables.map((point) => `${format === "markdown" ? "- [ ]" : "☐"} ${valueIn(point, view).text}`), ""] : [];
+  const translatedNote = view && view.clientLanguage !== "en" && points.some((point) => valueIn(point, view).original)
+    ? [`Some items were translated from ${languageName[view.clientLanguage]} by AI. The ${languageName[view.clientLanguage]} version keeps the client's own words.`, ""]
+    : [];
   const approval = format === "whatsapp"
     ? ["If everything looks right, please reply \"Approved\" and I'll get started."]
     : [heading("Approval", 2), "Client name: ____________________", "Signature: ____________________", "Date: ____________________"];
-  const body = [heading("Project brief", 1), `Version date: ${formatDate(date)}`, "", ...sections, ...checklist, ...assumedNote, ...approval];
+  const body = [heading("Project brief", 1), `Version date: ${formatDate(date)}`, "", ...sections, ...checklist, ...assumedNote, ...translatedNote, ...approval];
   return format === "email"
     ? ["Subject: Project brief for your approval", "", "Hi,", "", "Please find the agreed project brief below. If everything looks right, reply \"Approved\" and I'll get started.", "", ...body, "", "Best regards,", "[Your name]"].join("\n")
+    : body.join("\n");
+}
+
+/** The agreed brief in the client's language, using the client's own words throughout. */
+function localBriefMessage(points: BriefPoint[], format: BriefFormat, date: Date, view: BriefView): string {
+  const language = view.language as Exclude<ClientLanguage, "en">;
+  const words = wording[language];
+  const doc = words.doc;
+  const bold = (text: string) => format === "markdown" ? `**${text}**` : format === "whatsapp" ? `*${text}*` : text;
+  const heading = (text: string, level: 1 | 2) => format === "markdown" ? `${"#".repeat(level)} ${text}` : bold(text);
+  const bullet = format === "whatsapp" ? "•" : "-";
+  const title = (category: PointCategory) => words.titles[category] ?? titleOf(category);
+  const sections = briefSections.flatMap((section) => [
+    heading(doc.sections[section.title as keyof typeof doc.sections] ?? section.title, 2),
+    ...section.categories.map((category) => {
+      const values = valuesFor(points, category, true, view);
+      return `${bullet} ${bold(title(category))}: ${values.length ? values.join(", ") : doc.toBeConfirmed}`;
+    }),
+    "",
+  ]);
+  const assumed = points.filter((point) => point.label === "Assumed");
+  const assumedNote = assumed.length ? [heading(doc.assumptions, 2), ...assumed.map((point) => `${bullet} ${title(point.category)}: ${valueIn(point, view).text}`), ""] : [];
+  const deliverables = points.filter((point) => point.label === "Confirmed" && (point.category === "deliverable" || point.category === "feature"));
+  const checklist = deliverables.length ? [heading(doc.checklist, 2), ...deliverables.map((point) => `${format === "markdown" ? "- [ ]" : "☐"} ${valueIn(point, view).text}`), ""] : [];
+  const approval = format === "whatsapp"
+    ? [doc.approveReply]
+    : [heading(doc.approval, 2), `${doc.clientName}: ____________________`, `${doc.signature}: ____________________`, `${doc.date}: ____________________`];
+  const body = [heading(doc.title, 1), `${doc.date}: ${formatDateIn(language, date)}`, "", ...sections, ...checklist, ...assumedNote, ...approval];
+  return format === "email"
+    ? [`Subject: ${doc.emailSubject}`, "", words.emailGreeting, "", doc.emailIntro, "", ...body, "", words.signOff].join("\n")
     : body.join("\n");
 }

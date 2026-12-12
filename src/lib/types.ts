@@ -52,6 +52,8 @@ export interface AnalysisResult {
   piiWarnings: string[];
   /** The language the client wrote in. The brief is always in English; quotes stay in this language. */
   language?: "en" | "hi" | "hinglish" | "ml" | "ta";
+  /** English translations of the client's words, for the English copy of the agreed brief. */
+  translations?: Record<string, string>;
   /** The order of the numbered questions last copied for the client, so their numbered answers are read against the list they actually received. */
   sentOrder?: PointCategory[];
 }

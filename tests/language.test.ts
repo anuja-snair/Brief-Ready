@@ -116,3 +116,33 @@ describe("replies in the client's language", () => {
     expect(find(updated, last)).toMatchObject({ label: "Unclear", quotedSpan: "अभी पता नहीं", source: "client reply" });
   });
 });
+
+describe("the agreed brief in the client's language or in English", () => {
+  const goal: BriefPoint = { id: "g", point: "A website for the bakery", category: "goal", label: "Confirmed", quotedSpan: "എന്റെ ബേക്കറിക്ക് ഒരു വെബ്സൈറ്റ് വേണം", source: "request", rationale: "", impact: "low", verified: false, editedValue: "A website for the bakery" };
+  const pages: BriefPoint = { id: "s", point: "Pages", category: "scope", label: "Confirmed", quotedSpan: "എനിക്ക് താഴെ പറയുന്ന പേജുകൾ വേണം:\n- ഹോം\n- മെനു", source: "client reply", rationale: "", impact: "high", verified: false, editedValue: "ഹോം, മെനു" };
+  const points = [goal, pages];
+
+  it("uses the client's own words and Malayalam headings in the Malayalam version", async () => {
+    const { briefMessage } = await import("../src/lib/messages");
+    const text = briefMessage(points, "agreed", "text", new Date(2026, 11, 12), { language: "ml", clientLanguage: "ml" });
+    expect(text).toContain("പ്രോജക്റ്റ് ബ്രീഫ്");
+    expect(text).toContain("എന്റെ ബേക്കറിക്ക് ഒരു വെബ്സൈറ്റ് വേണം");
+    expect(text).toContain("ഹോം, മെനു");
+    expect(text).not.toContain("A website for the bakery");
+  });
+
+  it("asks for English only for the client's words, and shows translations with the original kept", async () => {
+    const { textsToTranslate, valueIn } = await import("../src/lib/messages");
+    expect(textsToTranslate(points, { language: "en", clientLanguage: "ml" })).toEqual(["ഹോം, മെനു"]);
+    expect(valueIn(goal, { language: "en", clientLanguage: "ml" })).toEqual({ text: "A website for the bakery" });
+    expect(valueIn(pages, { language: "en", clientLanguage: "ml", translations: { "ഹോം, മെനു": "Home, menu" } })).toEqual({ text: "Home, menu", original: "ഹോം, മെനു" });
+    expect(valueIn(pages, { language: "en", clientLanguage: "ml" })).toEqual({ text: "ഹോം, മെനു", untranslated: true });
+  });
+
+  it("notes AI translation in the English copy", async () => {
+    const { briefMessage } = await import("../src/lib/messages");
+    const text = briefMessage(points, "agreed", "text", new Date(), { language: "en", clientLanguage: "ml", translations: { "ഹോം, മെനു": "Home, menu" } });
+    expect(text).toContain("Pages or screens: Home, menu");
+    expect(text).toContain("translated from Malayalam by AI");
+  });
+});

@@ -26,9 +26,9 @@ import { mergeClientReply } from "@/lib/reply-merge";
 import { formatWhen, newBriefId, statusOf, titleFromRequest, type SavedBrief } from "@/lib/history";
 import { useBriefStore } from "@/lib/use-brief-store";
 import { addVersion, causeLabel, compareRows, type BriefVersion } from "@/lib/versions";
-import { clientLanguages, detectLanguage, isClientLanguage, languageName, type ClientLanguage } from "@/lib/language";
-import { briefMessage, briefSections, formatDate, questionsMessage, titleOf, valuesFor } from "@/lib/messages";
-import type { AnalysisResult, BriefPoint, PointLabel } from "@/lib/types";
+import { clientLanguages, detectLanguage, formatDateIn, isClientLanguage, languageName, wording, type ClientLanguage } from "@/lib/language";
+import { briefMessage, briefSections, entriesFor, formatDate, questionsMessage, textsToTranslate, titleOf, valueIn, valuesFor, type BriefView } from "@/lib/messages";
+import type { AnalysisResult, BriefPoint, PointCategory, PointLabel } from "@/lib/types";
 
 const openKey = "briefready-open-v1";
 const guestKey = "briefready-guest-v1";
@@ -82,6 +82,11 @@ export default function Home() {
   const [confirmRestore, setConfirmRestore] = useState<number | null>(null);
   // Which language the client questions are copied in; defaults to the language the client wrote in.
   const [messageChoice, setMessageChoice] = useState<ClientLanguage | null>(null);
+  // Which language the agreed brief is shown, copied and printed in.
+  const [briefChoice, setBriefChoice] = useState<ClientLanguage | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const [translationNote, setTranslationNote] = useState("");
+  const translationTried = useRef(new Set<string>());
   const replySource = [...replyHistory, replyText].join("\n");
   const [helperPointId, setHelperPointId] = useState<string | null>(null);
   const [helperAnswer, setHelperAnswer] = useState("");
@@ -230,6 +235,8 @@ export default function Home() {
     setVersions(brief.versions.length ? brief.versions : brief.result ? addVersion([], brief.result.points, "review", "", brief.updatedAt) : []);
     setConfirmRestore(null);
     setMessageChoice(null);
+    setBriefChoice(null);
+    setTranslationNote("");
     setCurrentId(brief.id);
     setNotice("");
     setReplyNotice("");
@@ -255,6 +262,8 @@ export default function Home() {
   const points = result?.points ?? [];
   const clientLanguage: ClientLanguage = result?.language ?? "en";
   const messageLanguage: ClientLanguage = messageChoice ?? clientLanguage;
+  const briefLanguage: ClientLanguage = briefChoice ?? clientLanguage;
+  const briefView: BriefView = { language: briefLanguage, clientLanguage, translations: result?.translations };
   const questions = useMemo(() => buildQuestions(points), [points]);
   const assumptions = points.filter((point) => point.label === "Assumed");
   const unresolvedCount = points.filter((point) => point.label === "Missing" || point.label === "Unclear").length;
@@ -397,8 +406,31 @@ export default function Home() {
   }
 
   function briefText(format: "markdown" | "email" | "whatsapp", kind: "draft" | "agreed" = "agreed") {
-    return briefMessage(points, kind, format);
+    return briefMessage(points, kind, format, new Date(), kind === "agreed" ? briefView : undefined);
   }
+
+  // The English copy of a brief from a client who wrote in another language needs their words translated.
+  const pendingTranslations = signoffReady ? textsToTranslate(points, briefView).filter((text) => !translationTried.current.has(text)) : [];
+  const pendingKey = pendingTranslations.join("\u0000");
+  useEffect(() => {
+    if (!pendingTranslations.length || translating) return;
+    pendingTranslations.forEach((text) => translationTried.current.add(text));
+    setTranslating(true);
+    setTranslationNote("");
+    fetch("/api/translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texts: pendingTranslations, language: clientLanguage }) })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error(String(response.status))))
+      .then((data: { translations?: (string | null)[]; reason?: string }) => {
+        const found: Record<string, string> = {};
+        pendingTranslations.forEach((text, index) => { const value = data.translations?.[index]; if (value) found[text] = value; });
+        if (Object.keys(found).length) setResult((current) => current ? { ...current, translations: { ...current.translations, ...found } } : current);
+        const missed = pendingTranslations.length - Object.keys(found).length;
+        if (missed) setTranslationNote(`${missed} ${missed === 1 ? "item" : "items"} could not be translated${data.reason ? ` (${data.reason})` : ""}, so ${missed === 1 ? "it is" : "they are"} shown in the client's own words.`);
+      })
+      .catch(() => setTranslationNote("The translation service could not be reached, so the client's own words are shown. Try again later."))
+      .finally(() => setTranslating(false));
+    // pendingKey captures the texts; the rest is read fresh when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingKey]);
 
   async function copyQuestions(format: "email" | "whatsapp") {
     await copyText(questionsMessage(points, questions, format, messageLanguage));
@@ -416,7 +448,7 @@ export default function Home() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "briefready-agreed-brief.md";
+      anchor.download = `briefready-agreed-brief${briefLanguage === "en" ? "" : `-${briefLanguage}`}.md`;
       anchor.click();
       URL.revokeObjectURL(url);
       setCopied("Markdown brief downloaded");
@@ -465,6 +497,8 @@ export default function Home() {
     setVersions([]);
     setConfirmRestore(null);
     setMessageChoice(null);
+    setBriefChoice(null);
+    setTranslationNote("");
     if (!keepView || view === "versions") setView("steps");
     setStep(1);
     setRequestText("");
@@ -825,23 +859,44 @@ export default function Home() {
           <div className="card-head no-print"><h2>Agreed brief</h2><span className={`tag ${signoffReady ? "tag-ready" : ""}`}>{signoffReady ? "Ready to sign" : "Locked"}</span></div>
           {!signoffReady ? <p className="card-lede no-print">This unlocks when nothing is vague or missing and every suggestion is ticked. Right now: {unresolvedCount} open, {assumptions.filter((point) => !point.verified).length} to tick.</p> : <>
             <p className="card-lede no-print">A dated brief with each stated point&apos;s quote and an approval line for the client.</p>
-            <div className="signoff-document print-only">
-              <div className="document-brand">BriefReady <span>Project brief</span></div>
-              <h3>Project brief</h3>
-              <p className="document-date">Version date: {formatDate()}</p>
-              {briefSections.map((section) => <section key={section.title} className="document-section">
-                <h4>{section.title}</h4>
-                <dl>{section.categories.map((category) => {
-                  const values = valuesFor(points, category);
-                  // Show the client's words only where they add something beyond the value itself.
-                  const quotes = points.filter((point) => point.category === category && point.label === "Confirmed" && point.quotedSpan && point.quotedSpan.toLowerCase().replace(/[.\s]+$/, "") !== (point.editedValue || "").toLowerCase().replace(/[.\s]+$/, ""));
-                  return <div key={category}><dt>{titleOf(category)}</dt><dd>{values.length ? values.join(", ") : "To be confirmed"}{quotes.map((point) => <small key={`q-${point.id}`}>From the {point.source === "client reply" ? "client's reply" : "request"}: “{point.quotedSpan}”</small>)}</dd></div>;
-                })}</dl>
-              </section>)}
-              {assumptions.length > 0 && <section className="document-section"><h4>Agreed assumptions</h4><dl>{assumptions.map((point) => <div key={`sign-${point.id}`}><dt>{titleOf(point.category)}</dt><dd>{capitalise(point.editedValue)}</dd></div>)}</dl></section>}
-              {deliverablePoints.length > 0 && <section className="document-section"><h4>Deliverables checklist</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`} className="document-check">☐ {capitalise(pointValue(point))}</p>)}</section>}
-              <div className="approval-line"><span>Client name</span><span>Signature</span><span>Date</span></div>
-            </div>
+            {clientLanguage !== "en" && <div className="message-language no-print">
+              <span id="brief-language-label">Brief language</span>
+              <div className="segmented" role="group" aria-labelledby="brief-language-label">
+                {[clientLanguage, "en" as const].map((code) => <button key={code} className={briefLanguage === code ? "is-on" : ""} aria-pressed={briefLanguage === code} onClick={() => setBriefChoice(code)}>{languageName[code]}</button>)}
+              </div>
+              <p className="fine">{briefLanguage === "en"
+                ? (translating ? "Translating the client's words into English…" : `The client's ${languageName[clientLanguage]} answers are translated by AI, with their original words kept under each one.`)
+                : `Every item is in the client's own words, so they can check and sign it in ${languageName[clientLanguage]}.`}</p>
+              {translationNote && briefLanguage === "en" && <p className="warning" role="status">{translationNote}</p>}
+            </div>}
+            {(() => {
+              const local = briefLanguage !== "en" ? wording[briefLanguage] : null;
+              const doc = local?.doc;
+              const titleIn = (category: PointCategory) => local?.titles[category] ?? titleOf(category);
+              return <div className="signoff-document print-only" lang={briefLanguage === "hinglish" ? "hi-Latn" : briefLanguage}>
+                <div className="document-brand">BriefReady <span>{doc?.title ?? "Project brief"}</span></div>
+                <h3>{doc?.title ?? "Project brief"}</h3>
+                <p className="document-date">{doc ? `${doc.date}: ${formatDateIn(briefLanguage)}` : `Version date: ${formatDate()}`}</p>
+                {briefSections.map((section) => <section key={section.title} className="document-section">
+                  <h4>{doc?.sections[section.title as keyof typeof doc.sections] ?? section.title}</h4>
+                  <dl>{section.categories.map((category) => {
+                    const entries = entriesFor(points, category, true, briefView);
+                    // In English, show the client's words only where they add something beyond the value itself.
+                    const quotes = local || clientLanguage !== "en" ? [] : points.filter((point) => point.category === category && point.label === "Confirmed" && point.quotedSpan && point.quotedSpan.toLowerCase().replace(/[.\s]+$/, "") !== (point.editedValue || "").toLowerCase().replace(/[.\s]+$/, ""));
+                    return <div key={category}><dt>{titleIn(category)}</dt><dd>
+                      {entries.length ? entries.map((entry) => entry.text).join(", ") : doc?.toBeConfirmed ?? "To be confirmed"}
+                      {entries.filter((entry) => entry.original).map((entry) => <small key={`o-${entry.original}`} lang={clientLanguage}>Client&apos;s words ({languageName[clientLanguage]}): “{entry.original}”</small>)}
+                      {entries.some((entry) => entry.untranslated) && <small>Not translated: shown in the client&apos;s own words.</small>}
+                      {quotes.map((point) => <small key={`q-${point.id}`}>From the {point.source === "client reply" ? "client's reply" : "request"}: “{point.quotedSpan}”</small>)}
+                    </dd></div>;
+                  })}</dl>
+                </section>)}
+                {assumptions.length > 0 && <section className="document-section"><h4>{doc?.assumptions ?? "Agreed assumptions"}</h4><dl>{assumptions.map((point) => <div key={`sign-${point.id}`}><dt>{titleIn(point.category)}</dt><dd>{valueIn(point, briefView).text}</dd></div>)}</dl></section>}
+                {deliverablePoints.length > 0 && <section className="document-section"><h4>{doc?.checklist ?? "Deliverables checklist"}</h4>{deliverablePoints.map((point) => <p key={`deliverable-${point.id}`} className="document-check">☐ {valueIn(point, briefView).text}</p>)}</section>}
+                {briefLanguage === "en" && clientLanguage !== "en" && points.some((point) => valueIn(point, briefView).original) && <p className="document-note">Some items were translated from {languageName[clientLanguage]} by AI. The {languageName[clientLanguage]} version keeps the client&apos;s own words.</p>}
+                <div className="approval-line"><span>{doc?.clientName ?? "Client name"}</span><span>{doc?.signature ?? "Signature"}</span><span>{doc?.date ?? "Date"}</span></div>
+              </div>;
+            })()}
             <div className="card-actions no-print">
               <button className="button button-primary" onClick={() => window.print()}><ArrowDownToLine size={16} aria-hidden="true" /> Save as PDF</button>
               <button className="button button-ghost" onClick={() => exportBrief("whatsapp")}><MessageCircle size={16} aria-hidden="true" /> Copy for WhatsApp</button>

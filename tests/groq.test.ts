@@ -133,3 +133,18 @@ describe("Groq analysis of a request in an Indian language", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).toMatch(/^Analyze this/);
   });
 });
+
+describe("translating the client's words for the English brief", () => {
+  it("keeps the original when there is no key", async () => {
+    vi.stubEnv("GROQ_API_KEY", "");
+    const { translateTexts } = await import("../src/lib/groq");
+    expect(await translateTexts(["ഹോം, മെനു"], "Malayalam")).toEqual({ translations: [null], reason: "no GROQ_API_KEY is set on the server" });
+  });
+
+  it("returns translations, but nothing for ones the model was unsure of", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    vi.stubGlobal("fetch", groqReply(JSON.stringify({ translations: [{ text: "Home, menu", confidence: "high" }, { text: "maybe something", confidence: "low" }] })));
+    const { translateTexts } = await import("../src/lib/groq");
+    expect((await translateTexts(["ഹോം, മെനു", "അടിപൊളി"], "Malayalam")).translations).toEqual(["Home, menu", null]);
+  });
+});

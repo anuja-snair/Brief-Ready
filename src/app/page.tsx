@@ -711,7 +711,8 @@ export default function Home() {
     </article>;
   }
 
-  function renderBriefRow(brief: SavedBrief) {
+  /** One saved brief. `compact` (the Paste page) is just "click to continue"; versions and delete live in My briefs. */
+  function renderBriefRow(brief: SavedBrief, compact = false) {
     const status = statusOf(brief);
     const label = status.ready ? "Ready to sign" : status.open ? `${status.open} open` : status.toTick ? `${status.toTick} to tick` : "Not reviewed";
     const versionCount = brief.versions.length || (brief.result ? 1 : 0);
@@ -722,7 +723,7 @@ export default function Home() {
         <span>Updated {formatWhen(brief.updatedAt)}{brief.id === currentId ? ", open now" : ""}</span>
       </button>
       <span className={`tag${status.ready ? " tag-ready" : ""}`}>{label}</span>
-      {confirming
+      {compact ? null : confirming
         ? <span className="row-confirm" role="alert">
             <span>Delete this brief and its {versionCount === 1 ? "version" : `${versionCount} versions`}?</span>
             <button className="button button-ghost button-small" onClick={() => setConfirmDeleteId(null)}>Keep</button>
@@ -884,8 +885,8 @@ export default function Home() {
           </button>
         </div>
         {history.length > 0 && <section className="recent">
-          <div className="recent-head"><h2>Recent briefs</h2><button className="link" onClick={() => setView("history")}>See all {history.length}</button></div>
-          <ul className="history-list">{history.slice(0, 3).map(renderBriefRow)}</ul>
+          <div className="recent-head"><h2>Recent briefs</h2><button className="link" onClick={() => openMyBriefs(true)}>See all {history.length}</button></div>
+          <ul className="history-list">{history.slice(0, 3).map((brief) => renderBriefRow(brief, true))}</ul>
         </section>}
       </section>}
 
@@ -1136,7 +1137,7 @@ export default function Home() {
           <span className="banner-actions"><button className="button button-small" onClick={() => void moveBriefs()} disabled={store.moving}>{store.moving ? "Moving…" : "Move into my account"}</button></span>
         </div>}
         {!store.ready ? <p className="fine"><LoaderCircle className="spin" size={15} aria-hidden="true" /> Loading your briefs…</p> : history.length ? <>
-          <ul className="history-list">{history.map(renderBriefRow)}</ul>
+          <ul className="history-list">{history.map((brief) => renderBriefRow(brief))}</ul>
           <div className="step-nav">
             {confirmDeleteAll
               ? <><p className="fine">Delete all {history.length} briefs from {store.user ? "your account" : "this browser"}? This cannot be undone.</p><button className="button button-ghost" onClick={() => setConfirmDeleteAll(false)}>Keep them</button><button className="button button-danger" onClick={deleteAllBriefs}>Delete all</button></>

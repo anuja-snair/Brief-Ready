@@ -48,6 +48,8 @@ export interface AnalysisResult {
   /** Why the rules-only analyser was used, e.g. "no API key". Never contains request text or secrets. */
   fallbackReason?: string;
   piiWarnings: string[];
+  /** The order of the numbered questions last copied for the client, so their numbered answers are read against the list they actually received. */
+  sentOrder?: PointCategory[];
 }
 
 export interface ModelPoint {

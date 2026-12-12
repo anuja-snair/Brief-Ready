@@ -354,8 +354,10 @@ export default function Home() {
 
   function mergeReply() {
     if (!result || !replyText.trim()) return;
-    // Numbered answers ("2. Six pages") map to the questions in the order they were sent.
-    const order = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
+    // Numbered answers ("2. Six pages") map to the questions in the order they were last sent,
+    // even if answering some of them has since renumbered the list on screen.
+    const currentOrder = questions.map((question) => result.points.find((point) => point.id === question.pointId)?.category ?? "other");
+    const order = result.sentOrder?.length ? result.sentOrder : currentOrder;
     const updated = mergeClientReply(result.points, replyText, order);
     const changed = updated.filter((point, index) => point.label !== result.points[index]?.label).length;
     if (!changed) {
@@ -386,6 +388,8 @@ export default function Home() {
 
   async function copyQuestions(format: "email" | "whatsapp") {
     await copyText(questionsMessage(points, questions, format));
+    const order = questions.map((question) => points.find((point) => point.id === question.pointId)?.category ?? "other");
+    setResult((current) => current ? { ...current, sentOrder: order } : current);
     setCopied(format === "email" ? "Email copied, ready to paste" : "WhatsApp message copied, ready to paste");
   }
 

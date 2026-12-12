@@ -14,7 +14,7 @@ import type { BriefPoint, PointCategory } from "./types";
  * numbers, labels and **bold** markup left outside it.
  */
 
-interface Clause {
+export interface Clause {
   quote: string;
   label?: PointCategory;
   number?: number;
@@ -38,7 +38,7 @@ const labelWords: [RegExp, PointCategory][] = [
 // Plain sentences must be specific to count. Vague words such as "modern" never confirm anything.
 const plainMatchers: Partial<Record<PointCategory, RegExp>> = {
   scope: /\b\d+\s*(?:pages?|screens?|sections?)\b|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:pages?|screens?|sections?)\b/i,
-  budget: /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)\b|\bbudget\b/i,
+  budget: /(?:₹|\$|€|£)\s?\d|\b\d[\d,.]*\s*(?:k|lakh|lakhs|rupees|inr|usd|dollars)\b|\b(?:rs\.?|rupees?|inr|usd|dollars?)\b[^.]{0,20}\d|\b\d{1,3}(?:,\d{2,3})+\b|\bbudget\b/i,
   content: /\b(?:we|i|they|client)(?:['’]ll|\s+will|\s+can)\s+(?:provide|send|supply|write|share|give)\b|\b(?:content|copy|text|photos?|images?)\s+(?:will\s+be\s+)?(?:provided|supplied|sent|written)\b/i,
   platform: /\b(?:website|web app|mobile app|ios|android|browser|responsive)\b/i,
   integration: /\b(?:payments?|pay|stripe|razorpay|upi|checkout|integrat\w*|cash on (?:delivery|pickup))\b/i,
@@ -109,12 +109,29 @@ export function hasConcreteDetail(category: PointCategory, quote: string): boole
   return quote.split(/\s+/).filter(Boolean).length >= 4;
 }
 
+// Answers specific enough to show which question they belong to, whatever number the client wrote.
+const telltale: PointCategory[] = ["deadline", "budget", "scope", "content", "integration", "domain"];
+
+/**
+ * Which item a numbered answer belongs to. Normally the question with that number, but
+ * if the answer clearly belongs to one other item ("4. UPI and card payments" under a
+ * renumbered list), it goes there instead. Undecided answers keep their number.
+ */
+export function categoryForNumbered(clause: Clause, questionCategories: PointCategory[]): PointCategory | undefined {
+  if (clause.number === undefined) return undefined;
+  const byNumber = questionCategories[clause.number - 1];
+  if (byNumber && plainMatch(byNumber, clause.quote)) return byNumber;
+  if (undecided.test(clause.quote)) return byNumber;
+  const fits = telltale.filter((category) => plainMatch(category, clause.quote));
+  return fits.length === 1 ? fits[0] : byNumber;
+}
+
 export function mergeClientReply(points: BriefPoint[], reply: string, questionCategories: PointCategory[] = []): BriefPoint[] {
-  const clauses = parseReply(reply);
+  const clauses = parseReply(reply).map((clause) => ({ ...clause, target: categoryForNumbered(clause, questionCategories) }));
   const updated = points.map((point) => {
     if (point.label !== "Missing" && point.label !== "Unclear") return point;
     const clause =
-      clauses.find((item) => item.number !== undefined && questionCategories[item.number - 1] === point.category)
+      clauses.find((item) => item.number !== undefined && item.target === point.category)
       ?? clauses.find((item) => item.number === undefined && item.label === point.category)
       ?? clauses.find((item) => item.number === undefined && item.label === undefined && plainMatch(point.category, item.quote));
     if (!clause || !reply.includes(clause.quote)) return point;

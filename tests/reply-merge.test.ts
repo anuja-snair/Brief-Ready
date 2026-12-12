@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { rulesOnlyAnalysis } from "../src/lib/rules";
+import { buildQuestions, rulesOnlyAnalysis } from "../src/lib/rules";
+import type { BriefPoint } from "../src/lib/types";
 import { mergeClientReply, parseReply } from "../src/lib/reply-merge";
 
 // The reply the team tested with on the live site (labels, bold markup and a bullet).
@@ -74,5 +75,39 @@ describe("reading a client's reply", () => {
   it("still sends a purely vague answer back", () => {
     const points = rulesOnlyAnalysis("Build a website for my bakery. I like simple websites.").points;
     expect(find(mergeClientReply(points, "Design: just make it modern."), "style")?.label).toBe("Unclear");
+  });
+});
+
+describe("replies in parts, numbered from the first message", () => {
+  const request = "Build a modern website quickly for my bakery. Need online ordering and a gallery. Budget 20k.";
+  const reply1 = "1. Indian rupees, 20,000 for design and build. Hosting not included.\n2. A working website I can update myself\n3. Home, Menu, Order, Gallery and Contact\n4. Not sure yet, we haven't decided";
+  const reply2 = "4. We want it live by 20 January\n5. I will send the photos and menu text\n6. UPI and card payments\n7. We already own the domain, please handle the hosting";
+  const orderOf = (points: BriefPoint[]) => buildQuestions(points).map((question) => points.find((point) => point.id === question.pointId)!.category);
+  const valueOf = (points: BriefPoint[], category: string) => points.filter((point) => point.category === category).map((point) => `${point.label}: ${point.quotedSpan}`).join(" | ");
+
+  function check(points: BriefPoint[]) {
+    expect(valueOf(points, "deadline")).toBe("Confirmed: We want it live by 20 January");
+    expect(valueOf(points, "content")).toBe("Confirmed: I will send the photos and menu text");
+    expect(valueOf(points, "integration")).toBe("Confirmed: UPI and card payments");
+    expect(valueOf(points, "domain")).toMatch(/^Confirmed: We already own the domain/);
+    expect(valueOf(points, "style")).not.toMatch(/UPI/);
+    expect(valueOf(points, "acceptance")).not.toMatch(/photos/);
+  }
+
+  it("reads both replies against the list that was sent", () => {
+    const start = rulesOnlyAnalysis(request).points;
+    // The exact order of the WhatsApp message the client answered.
+    const sent = ["budget", "deliverable", "scope", "deadline", "content", "integration", "domain"] as BriefPoint["category"][];
+    const afterFirst = mergeClientReply(start, reply1, sent);
+    expect(valueOf(afterFirst, "deadline")).toMatch(/^Unclear: Not sure yet/);
+    check(mergeClientReply(afterFirst, reply2, sent));
+  });
+
+  it("still puts each answer in the right place if only the renumbered list is known", () => {
+    const start = rulesOnlyAnalysis(request).points;
+    const sent = ["budget", "deliverable", "scope", "deadline", "content", "integration", "domain"] as BriefPoint["category"][];
+    const afterFirst = mergeClientReply(start, reply1, sent);
+    expect(valueOf(afterFirst, "budget")).toMatch(/^Confirmed: Indian rupees/);
+    check(mergeClientReply(afterFirst, reply2, orderOf(afterFirst)));
   });
 });

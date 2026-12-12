@@ -178,6 +178,17 @@ export default function Home() {
   const showWelcome = store.enabled && guestChosen === false && store.ready && !store.user;
   const waiting = store.enabled && (guestChosen === null || !store.ready) && !store.user;
 
+  // Close the account menu when clicking anywhere else.
+  const accountMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (event: MouseEvent) => {
+      const menu = accountMenu.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.removeAttribute("open");
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, []);
+
   async function signOut(force = false) {
     const done = await store.signOut(force);
     setConfirmSignOut(!done);
@@ -517,7 +528,7 @@ export default function Home() {
   }
 
   const steps: [1 | 2 | 3, string][] = [[1, "Paste"], [2, "Review"], [3, "Share"]];
-  const syncLabel = { guest: "", loading: "Loading…", saving: "Saving…", saved: "Saved", offline: "Offline", error: "Not saved yet" }[store.sync];
+  const syncLabel = { guest: "", loading: "Loading your briefs…", saving: "Saving…", saved: "All changes saved to your account", offline: "Offline: changes will save when you're back", error: "Not saved yet, trying again" }[store.sync];
 
   if (waiting) {
     return <main className="shell welcome-wait" aria-busy="true"><p className="fine"><LoaderCircle className="spin" size={16} aria-hidden="true" /> Loading BriefReady…</p></main>;
@@ -527,20 +538,35 @@ export default function Home() {
     return (
       <main className="shell welcome">
         <span className="brand"><span className="brand-mark" aria-hidden="true">B</span>BriefReady</span>
-        <section className="welcome-body">
-          <h1>Turn a client&apos;s vague request into a brief you can both agree on.</h1>
-          <p className="lede">Paste what the client sent. BriefReady shows what they actually said, what&apos;s vague and what&apos;s missing, writes the questions to send back, and keeps the brief up to date until they sign it off.</p>
-          <div className="welcome-actions">
-            <button className="button button-primary" onClick={() => void store.signIn()}><LogIn size={17} aria-hidden="true" /> Continue with Google</button>
-            <button className="button button-ghost" onClick={continueAsGuest}>Continue as a guest</button>
-          </div>
-          {store.authError && <p className="warning" role="alert">{store.authError}</p>}
-          <ul className="welcome-notes">
-            <li><strong>With Google:</strong> your briefs are saved in a private account that only you can see, on any device.</li>
-            <li><strong>As a guest:</strong> your briefs stay in this browser only. You can sign in later and move them into your account.</li>
-          </ul>
-          <p className="fine"><ShieldCheck size={15} aria-hidden="true" /> We only use your Google name and email to keep your briefs private to you. <a href="/privacy">Privacy</a></p>
-        </section>
+        <div className="welcome-grid">
+          <section className="welcome-body">
+            <h1>Turn vague client requests into clear briefs.</h1>
+            <p className="lede">See what the client actually said, what&apos;s vague and what&apos;s missing. Send the right questions, and keep the brief updated until they sign it off.</p>
+            <div className="welcome-actions">
+              <button className="google-button" onClick={() => void store.signIn()}>
+                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+                Continue with Google
+              </button>
+              <button className="button button-ghost" onClick={continueAsGuest}>Continue as a guest</button>
+            </div>
+            {store.authError && <p className="warning" role="alert">{store.authError}</p>}
+            <p className="fine welcome-fine"><ShieldCheck size={15} aria-hidden="true" /> <span>Signed in, your briefs live in a private account you can open on any device. As a guest, they stay in this browser. <a href="/privacy">Privacy</a></span></p>
+          </section>
+
+          <aside className="preview" aria-label="Example of a reviewed request">
+            <p className="preview-label">A client wrote:</p>
+            <p className="preview-message">Need a <mark className="hl hl-stated">website for my bakery</mark> with <mark className="hl hl-stated">online ordering</mark>. Something <mark className="hl hl-vague">modern</mark>, and <mark className="hl hl-vague">quickly</mark> please. Budget <mark className="hl hl-vague">20k</mark>.</p>
+            <ul className="preview-items">
+              <li><span>Online ordering</span><span className="tag tag-ready">Confirmed</span></li>
+              <li><span>Deadline: &ldquo;quickly&rdquo;</span><span className="tag tag-vague">Unclear</span></li>
+              <li><span>Number of pages</span><span className="tag">Missing</span></li>
+            </ul>
+            <div className="preview-question">
+              <p className="preview-label">Question to send:</p>
+              <p>You mentioned &ldquo;quickly&rdquo;. What date do you need the site live by?</p>
+            </div>
+          </aside>
+        </div>
         <div className={`toast no-print${copied ? " show" : ""}`} role="status" aria-live="polite">{copied}</div>
       </main>
     );
@@ -559,12 +585,20 @@ export default function Home() {
           <button className={`button button-ghost button-small${view === "history" ? " is-on" : ""}`} onClick={() => { setView(view === "history" ? "steps" : "history"); setConfirmDeleteAll(false); }} aria-pressed={view === "history"}><FileText size={14} aria-hidden="true" /> My briefs{history.length ? ` (${history.length})` : ""}</button>
           {(requestText || result) && <button className="button button-ghost button-small" onClick={() => clearDraft()}><RotateCcw size={14} aria-hidden="true" /> Start new</button>}
           {store.enabled && (store.user
-            ? <span className="account">
-                <span className="account-name" title={store.user.email}>{store.user.name}</span>
-                <span className={`sync sync-${store.sync}`} role="status">{syncLabel}</span>
-                <button className="button button-ghost button-small" onClick={() => signOut()}><LogOut size={14} aria-hidden="true" /> Sign out</button>
-              </span>
-            : <button className="button button-small" onClick={() => void store.signIn()} disabled={!store.ready}><LogIn size={14} aria-hidden="true" /> Sign in with Google</button>)}
+            ? <details className="account" ref={accountMenu}>
+                <summary className="account-chip" aria-label={`Account: ${store.user.name}. ${syncLabel}`}>
+                  <span className="avatar" aria-hidden="true">{store.user.name.trim().charAt(0).toUpperCase() || "A"}</span>
+                  <span className="account-first">{store.user.name.split(" ")[0]}</span>
+                  <span className={`sync-dot sync-${store.sync}`} aria-hidden="true" />
+                </summary>
+                <div className="account-menu">
+                  <strong>{store.user.name}</strong>
+                  {store.user.email && <span className="account-email">{store.user.email}</span>}
+                  <span className={`sync sync-${store.sync}`} role="status">{syncLabel}</span>
+                  <button className="button button-ghost button-small" onClick={() => { accountMenu.current?.removeAttribute("open"); void signOut(); }}><LogOut size={14} aria-hidden="true" /> Sign out</button>
+                </div>
+              </details>
+            : <button className="button button-small" onClick={() => void store.signIn()} disabled={!store.ready}><LogIn size={14} aria-hidden="true" /> Sign in</button>)}
         </div>
       </header>
 
